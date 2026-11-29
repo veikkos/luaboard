@@ -412,6 +412,7 @@ return function(now, dt)
       local a = ble._adv()
       if not a or not ble_scan_fn then break end
       ble_scan_fn(a)
+      if sys._watchdog_low() then break end   -- (the rest stays queued for the next tick)
     end
   end
   for c, subs in pairs(ble_subs) do
@@ -420,6 +421,7 @@ return function(now, dt)
       if not svc then break end
       local fn = subs[svc .. '/' .. chr]
       if fn then fn(data, chr, svc) end
+      if sys._watchdog_low() then break end
     end
     if c:status() == 'closed' then ble_subs[c] = nil end   -- (lost or closed: nothing more comes)
   end

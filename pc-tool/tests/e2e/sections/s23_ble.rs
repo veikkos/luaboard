@@ -95,6 +95,7 @@ end)
     return table.concat(t, ",")"#,
     );
     t.check(c == "2a19 r n", "characteristics() lists what each can do", |_| format!("characteristics: {c}"));
+    notify_burst(t);
     let v = t.eval("tostring(conn)");
     t.check(v == format!("ble({ADDR}, connected)"), "a connection prints its address and state", |t| {
         format!("tostring: {}", t.eval("tostring(conn)"))
@@ -206,4 +207,32 @@ end)
     } else {
         t.check(err.contains(r#"needs "addr""#), "a description without an address says so", |_| format!("bad: {err}"));
     }
+}
+
+/// Notifications queued together: the tick stops calling the app's function
+/// when its watchdog time runs low (here always: sys._watchdog_low stubbed)
+/// and goes on in the next. `conn` is connected and subscribed to NOTE.
+fn notify_burst(t: &mut T) {
+    t.eval(&lua(
+        r#"RN, TICKS, BDONE = {}, 0, false
+task(function() while not BDONE do TICKS = TICKS + 1 yield() end end)
+task(function()
+  assert(conn:subscribe("$SVC", "$NOTE", function(d) RN[#RN + 1] = string.format("%02x", d:byte(-1)) .. "@" .. TICKS end))
+end)"#,
+    ));
+    t.until_sim(2.0, |t| t.eval("#RN") == "2"); // what subscribing brings: ff and the value
+    t.eval("RN = {} REAL_LOW = sys._watchdog_low sys._watchdog_low = function() return true end");
+    let lines: Vec<String> = ["01", "02", "03"].iter().map(|v| format!("ble_notify=test:{NOTE}:{v}")).collect();
+    t.ctl(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+    let ok = t.until_sim(2.0, |t| t.eval("#RN") == "3");
+    let v = t.eval(
+        r#"sys._watchdog_low, BDONE = REAL_LOW, true
+local m, k = {}, {} for i, s in ipairs(RN) do m[i], k[i] = s:match("^(%x+)@(%d+)$") end
+return table.concat(m, " "), k[1] ~= k[2] and k[2] ~= k[3]"#,
+    );
+    t.check(
+        ok && v == "01 02 03\ttrue",
+        "BLE notifications are spread over ticks when the watchdog's time runs low, in order, none lost",
+        |t| format!("notify burst: {}", t.eval("table.concat(RN, ' ')")),
+    );
 }
