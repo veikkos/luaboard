@@ -172,6 +172,7 @@ end)"#,
     t.check(ok && v == "1501 2 true 1501", "json.decode in a task gives the device back when time runs low", |_| {
         format!("decode: {v}")
     });
+    json_decode(t);
 
     // Fills write exactly their pixels: an odd x and width, a color whose two
     // bytes differ, a rect clipped on both sides, the whole screen.
@@ -220,4 +221,74 @@ return disp.get(2, 10) == 0, c ~= 0, disp.get(7, 11) == c, disp.get(8, 11) == 0,
     t.check(again == id, "the id is the same after a restart", |_| format!("id {id}, then {again}"));
     let rnd2 = t.eval("math.random(0)");
     t.check(rnd != rnd2, "math.random draws other numbers after a restart", |_| format!("{rnd}, then {rnd2}"));
+}
+
+/// json.decode, case by case: what each text decodes to (SHOW: integers
+/// end in i, floats in f, json.null is null, a marked empty array is [])
+/// or the error it gives, line and position included.
+fn json_decode(t: &mut T) {
+    t.eval(
+        r#"JSON = require("json")
+local marked = getmetatable(JSON.array())
+function SHOW(v)
+  if v == JSON.null then return "null" end
+  local ty = type(v)
+  if ty == "number" then return tostring(v) .. (math.type(v) == "integer" and "i" or "f") end
+  if ty == "string" then return '"' .. v:gsub('[%c"\\\128-\255]', function(c) return "\\" .. c:byte() end) .. '"' end
+  if ty ~= "table" then return tostring(v) end
+  if #v > 0 or getmetatable(v) == marked then
+    local p = {} for i = 1, #v do p[i] = SHOW(v[i]) end return "[" .. table.concat(p, ",") .. "]"
+  end
+  local keys = {} for k in pairs(v) do keys[#keys + 1] = k end table.sort(keys)
+  local p = {} for i, k in ipairs(keys) do p[i] = k .. "=" .. SHOW(v[k]) end return "{" .. table.concat(p, ",") .. "}"
+end
+function DEC(s) local v, err = JSON.decode(s) if v == nil then return "nil " .. tostring(err) end return SHOW(v) end"#,
+    );
+    let cases: &[(&str, &str)] = &[
+        (r#"{"a":[1,2.5,null],"b":{"c":"x"},"d":true,"e":false}"#, r#"{a=[1i,2.5f,null],b={c="x"},d=true,e=false}"#),
+        ("[]", "[]"),
+        ("{}", "{}"),
+        (" \t\r\n[ 1 ,\n 2 ]\n ", "[1i,2i]"),
+        ("[0,-0,1.0,2.5,-3,1e3,1E-2,1.,007,-0.0]", "[0i,0i,1i,2.5f,-3i,1000i,0.01f,1i,7i,0i]"),
+        ("12345678901234567890", "1.2345678901235e+19f"),
+        (r#"["a\"b\\c\/d", "\b\f\n\r\t"]"#, r#"["a\34b\92c/d","\8\12\10\13\9"]"#),
+        (
+            concat!(
+                r#"["\"#, "u00e4", r#"\"#, "u20ac", r#"", "\"#, "ud83d", r#"\"#, "ude00", r#"", "\"#, "ud800x", r#""]"#
+            ),
+            r#"["\195\164\226\130\172","\240\159\152\128","\237\160\128x"]"#,
+        ),
+        ("\"caf\u{e9} \u{1f600}\"", r#""caf\195\169 \240\159\152\128""#),
+        ("[[[[[1]]]]]", "[[[[[1i]]]]]"),
+        (r#"{"a":1,"a":2,"b":null}"#, "{a=2i,b=null}"),
+        ("42", "42i"),
+        (r#""s""#, r#""s""#),
+        ("null", "null"),
+        ("", "nil json: unexpected end at line 1 (position 1)"),
+        (r#"{"a":"#, "nil json: unexpected end at line 1 (position 6)"),
+        ("[1,]", "nil json: unexpected ']' at line 1 (position 4)"),
+        ("[1 2]", "nil json: ',' or ']' expected at line 1 (position 4)"),
+        (r#"{"a" 1}"#, "nil json: ':' expected at line 1 (position 6)"),
+        ("{a:1}", "nil json: object key expected at line 1 (position 2)"),
+        (r#"{"a":1 "b"}"#, "nil json: ',' or '}' expected at line 1 (position 8)"),
+        (r#""abc"#, "nil json: unterminated string at line 1 (position 1)"),
+        (r#""\x""#, "nil json: bad escape at line 1 (position 2)"),
+        (r#""\u12""#, "nil json: bad \\u escape at line 1 (position 2)"),
+        ("[1] x", "nil json: trailing characters at line 1 (position 5)"),
+        ("tru", "nil json: unexpected 't' at line 1 (position 1)"),
+        ("-", "nil json: unexpected '-' at line 1 (position 1)"),
+        ("[1,\n2,\nx]", "nil json: unexpected 'x' at line 3 (position 8)"),
+        ("1e", "nil json: unexpected '1' at line 1 (position 1)"),
+        ("[1-2]", "nil json: unexpected '1' at line 1 (position 2)"),
+    ];
+    for (text, want) in cases {
+        // (an EVAL is one line: line breaks in the text go in as Lua escapes)
+        let lua = text.replace('\r', r#"]==] .. "\r" .. [==["#).replace('\n', r#"]==] .. "\n" .. [==["#);
+        let v = t.eval(&format!("return DEC([==[{lua}]==])"));
+        t.check(v == *want, &format!("json.decode {text:?}"), |_| format!("json.decode {text:?}: {v}, want {want}"));
+    }
+    let v = t.eval("JSON.decode(5)");
+    t.check(v.contains("json.decode needs a string, not number"), "json.decode of a number is an error", |_| {
+        format!("decode(5): {v}")
+    });
 }
