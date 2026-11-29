@@ -57,6 +57,10 @@ bool hw_screen_is_off(void);
 /** Let the chip go into light sleep whenever no task has work (true), or
  *  keep it awake (false, as from boot). The main loop decides (sleep.c). */
 void hw_light_sleep_allow(bool on);
+/** The CPU at full speed (true, as from boot) or let it slow down to 80 MHz
+ *  while no task needs more (false). The main loop holds it while it works
+ *  and lets go while it waits. */
+void hw_cpu_busy(bool on);
 bool hw_battery_present(void);
 int  hw_battery_percent(void);                 /* -1 if no battery or unknown */
 bool hw_usb_powered(void);

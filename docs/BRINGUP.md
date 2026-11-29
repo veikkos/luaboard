@@ -61,8 +61,9 @@ a board other than a Lite.
   touched) or the chip's timer.
 - The current drawn awake, asleep, off and with the camera on (M5Stack
   gives about 110 mA working and 0.1 mA in standby). The CPU runs at
-  240 MHz: compare the current awake at 160 MHz (`hw.c` and
-  `sdkconfig.defaults`) to see what the higher clock costs.
+  240 MHz while the main loop works and 80 MHz while it waits (`hw.c`,
+  hw_cpu_busy): compare the current awake with `min_freq_mhz` 240 to see
+  what that saves, and at 160 MHz to see what the higher clock costs.
 
 ## Wi-Fi, TLS and updates
 

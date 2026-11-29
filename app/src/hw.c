@@ -911,13 +911,34 @@ bool hw_screen_is_off(void) { return s_dark; }
    VERIFY on hardware. */
 static esp_pm_lock_handle_t s_awake_lock;
 static bool s_light;
+/* The CPU runs at 240 MHz while this is held (the main loop at work: Lua,
+   drawing) and at 80 while nothing holds it. Not lower: at 80 the bus clock
+   stays 80 MHz and the PLL on, so PWM, I2C, SPI, sound and the camera's
+   clock don't change. */
+static esp_pm_lock_handle_t s_busy_lock;
+static bool s_busy;
 
 static void light_sleep_init(void)
 {
-    esp_pm_config_t cfg = { .max_freq_mhz = 240, .min_freq_mhz = 240, .light_sleep_enable = true };
+    esp_pm_config_t cfg = { .max_freq_mhz = 240, .min_freq_mhz = 80, .light_sleep_enable = true };
     if (esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "awake", &s_awake_lock) != ESP_OK) { s_awake_lock = NULL; return; }
     esp_pm_lock_acquire(s_awake_lock);
+    if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "busy", &s_busy_lock) == ESP_OK) {
+        esp_pm_lock_acquire(s_busy_lock);
+        s_busy = true;
+    } else {
+        s_busy_lock = NULL;
+        cfg.min_freq_mhz = 240;                     /* (nothing to raise it again with) */
+    }
     if (esp_pm_configure(&cfg) != ESP_OK) ESP_LOGW(TAG, "power management not configured: no light sleep");
+}
+
+void hw_cpu_busy(bool on)
+{
+    if (!s_busy_lock || on == s_busy) return;
+    s_busy = on;
+    if (on) esp_pm_lock_acquire(s_busy_lock);
+    else esp_pm_lock_release(s_busy_lock);
 }
 
 void hw_light_sleep_allow(bool on)

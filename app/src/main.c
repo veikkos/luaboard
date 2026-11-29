@@ -201,6 +201,7 @@ void app_main(void)
     }
 
     for (;;) {
+        hw_cpu_busy(true);              /* full speed for the work; 80 MHz while it waits (below) */
         hw_watchdog_feed();
         proto_poll();
         net_poll();
@@ -235,6 +236,7 @@ void app_main(void)
             if (wait_ms > SLEEP_POLL_MS) wait_ms = SLEEP_POLL_MS;
         }
         TickType_t ticks = (TickType_t)((wait_ms + portTICK_PERIOD_MS - 1) / portTICK_PERIOD_MS);
+        hw_cpu_busy(false);
         vTaskDelay(ticks ? ticks : 1);
     }
 }
