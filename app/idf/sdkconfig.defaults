@@ -25,6 +25,10 @@ CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
 # The simulator gives its firmware thread this size too (CMakeLists.txt).
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=49152
 
+# Optimized code (-O2). ESP-IDF's default is -Og, for debugging: the Lua VM,
+# the drawing and TLS ran that way.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
 # The main task (Lua, the UI, the screen) runs on core 1. Wi-Fi, Bluetooth
 # and esp_timer stay on core 0, so the radios don't take time from the app.
 CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y

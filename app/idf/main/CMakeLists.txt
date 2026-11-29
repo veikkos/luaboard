@@ -20,7 +20,9 @@ idf_component_register(
 # png.c inflates with the ROM's miniz (tinfl): esp_rom/include/miniz.h.
 # mdns comes from the component registry, see idf_component.yml
 
-target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-unused-parameter)
+# snprintf into a fixed buffer cuts text that is too long, on purpose (as in
+# the top-level CMakeLists.txt; gcc only checks it when optimizing).
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-unused-parameter -Wno-format-truncation)
 # The crash record (panic_hook.c): ESP-IDF's panic handler goes through ours
 # first. -u keeps the wrapper in the link though nothing calls it by name.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler" "-Wl,-u,__wrap_esp_panic_handler")
