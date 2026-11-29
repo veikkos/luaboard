@@ -173,6 +173,23 @@ end)"#,
         format!("decode: {v}")
     });
 
+    // Fills write exactly their pixels: an odd x and width, a color whose two
+    // bytes differ, a rect clipped on both sides, the whole screen.
+    let v = t.eval(
+        r#"disp.clear(0x123456) local full = disp.get(0, 0) == disp.get(319, 239) and disp.get(0, 0) ~= 0
+disp.clear(0x000000)
+disp.rect(3, 10, 5, 2, 0x123456, true)
+disp.rect(-4, 20, 330, 1, 0xFFFFFF, true)
+local c = disp.get(3, 10)
+return disp.get(2, 10) == 0, c ~= 0, disp.get(7, 11) == c, disp.get(8, 11) == 0, disp.get(3, 12) == 0,
+  disp.get(0, 20) == disp.get(319, 20) and disp.get(0, 20) ~= 0, disp.get(0, 21) == 0, full"#,
+    );
+    t.check(
+        v == "true\ttrue\ttrue\ttrue\ttrue\ttrue\ttrue\ttrue",
+        "disp.rect and disp.clear fill exactly their pixels (odd x and width, clipped, whole screen)",
+        |_| format!("fill: {v}"),
+    );
+
     // sys.exit() in the top-level code: nothing after it runs, not even setup().
     t.write(
         "bye.lua",
