@@ -68,8 +68,10 @@ int ble_subscribe(int id, int chr, bool on, char *err, size_t errlen);
     token is spent once it reports done or failed. */
 int ble_result(int token, uint8_t *buf, size_t cap, size_t *len, char *err, size_t errlen);
 
-/** The next notification or indication received on connection id. */
-bool ble_notified(int id, int *chr, uint8_t *buf, size_t cap, size_t *len);
+/** The next notification or indication received on connection id, and the
+    characteristic it came from (also after the connection was lost: what it
+    sent before still comes). */
+bool ble_notified(int id, ble_chr_info_t *from, uint8_t *buf, size_t cap, size_t *len);
 
 /* ---- UUIDs and addresses ------------------------------------------------ */
 /** "180f", "0x180F", or 128-bit text (with or without dashes; the Bluetooth

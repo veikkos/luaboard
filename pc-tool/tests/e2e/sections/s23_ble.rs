@@ -104,9 +104,25 @@ end)
     t.check(v.contains("only works inside task()"), "waiting outside a task is an error", |t| {
         format!("no task: {}", t.eval(r#"conn:read("180f", "2a19")"#))
     });
-    t.ctl(&["ble=test:off"]);
-    let ok = t.until_sim(3.0, |t| t.eval("conn:status()") == "closed\tconnection lost");
-    t.check(ok, "out of range: the connection is lost", |t| format!("lost: {}", t.eval("conn:status()")));
+    // The last values a device sent before it went out of range still come,
+    // also when the time runs low (sys._watchdog_low stubbed: one a tick).
+    // At 1 Hz most of them are still queued when the loss (the supervision
+    // timeout, 1 s) is seen.
+    const LAST: [&str; 6] = ["04", "05", "06", "07", "08", "09"];
+    t.eval("RN = {} REAL_LOW = sys._watchdog_low sys._watchdog_low = function() return true end sys.rate(1)");
+    let mut lines: Vec<String> = LAST.iter().map(|v| format!("ble_notify=test:{NOTE}:{v}")).collect();
+    lines.push("ble=test:off".into());
+    lines.extend(std::iter::repeat_n("advance=1100".to_string(), 8)); // (one tick each: a long advance runs only one)
+    t.ctl(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+    let v = t.eval("conn:status()");
+    t.check(v == "closed\tconnection lost", "out of range: the connection is lost", |_| format!("lost: {v}"));
+    let v = t.eval(
+        r#"sys._watchdog_low = REAL_LOW sys.rate(30)
+local m = {} for i, s in ipairs(RN) do m[i] = s:match("^(%x+)@") end return table.concat(m, " ")"#,
+    );
+    t.check(v == LAST.join(" "), "notifications sent just before the connection was lost still come", |_| {
+        format!("last notes: {v}")
+    });
     let again = lua("ble.connect('$ADDR')");
     let v = t.eval(&again);
     let want = format!("ble({ADDR}, connecting)");
@@ -220,7 +236,7 @@ task(function()
   assert(conn:subscribe("$SVC", "$NOTE", function(d) RN[#RN + 1] = string.format("%02x", d:byte(-1)) .. "@" .. TICKS end))
 end)"#,
     ));
-    t.until_sim(2.0, |t| t.eval("#RN") == "2"); // what subscribing brings: ff and the value
+    let subscribed = t.until_sim(2.0, |t| t.eval("#RN") == "2"); // what subscribing brings: ff and the value
     t.eval("RN = {} REAL_LOW = sys._watchdog_low sys._watchdog_low = function() return true end");
     let lines: Vec<String> = ["01", "02", "03"].iter().map(|v| format!("ble_notify=test:{NOTE}:{v}")).collect();
     t.ctl(&lines.iter().map(String::as_str).collect::<Vec<_>>());
@@ -231,7 +247,7 @@ local m, k = {}, {} for i, s in ipairs(RN) do m[i], k[i] = s:match("^(%x+)@(%d+)
 return table.concat(m, " "), k[1] ~= k[2] and k[2] ~= k[3]"#,
     );
     t.check(
-        ok && v == "01 02 03\ttrue",
+        subscribed && ok && v == "01 02 03\ttrue",
         "BLE notifications are spread over ticks when the watchdog's time runs low, in order, none lost",
         |t| format!("notify burst: {}", t.eval("table.concat(RN, ' ')")),
     );

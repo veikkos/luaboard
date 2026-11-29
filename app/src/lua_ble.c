@@ -354,10 +354,8 @@ static int m_notified(lua_State *L)
     if (c->closed) return 0;
     static uint8_t buf[BLE_VALUE_MAX];
     size_t len;
-    int chr;
-    if (!ble_notified(c->id, &chr, buf, sizeof buf, &len)) return 0;
     ble_chr_info_t info;
-    if (!ble_chr_info(c->id, chr, &info)) return 0;
+    if (!ble_notified(c->id, &info, buf, sizeof buf, &len)) return 0;
     push_uuid(L, &info.svc);
     push_uuid(L, &info.uuid);
     lua_pushlstring(L, (const char *)buf, len);

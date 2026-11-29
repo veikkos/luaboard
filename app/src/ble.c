@@ -1097,7 +1097,7 @@ int ble_chr_find(int id, const ble_uuid_any_t *svc, const ble_uuid_any_t *uuid)
     return found;
 }
 
-bool ble_notified(int id, int *chr, uint8_t *buf, size_t cap, size_t *len)
+bool ble_notified(int id, ble_chr_info_t *from, uint8_t *buf, size_t cap, size_t *len)
 {
     bool got = false;
     pthread_mutex_lock(&s_mu);
@@ -1108,10 +1108,17 @@ bool ble_notified(int id, int *chr, uint8_t *buf, size_t cap, size_t *len)
         size_t n = c->note[k].len < cap ? c->note[k].len : cap;
         memcpy(buf, c->note[k].data, n);
         *len = n;
-        *chr = c->note[k].chr;
+        /* The discovered table stays with the slot after a loss (until it's
+           reused, under another id): ble_chr_info answers only while ready. */
+        int chr = c->note[k].chr;
+        got = chr >= 0 && chr < c->nchr;
+        if (got) {
+            from->svc = c->svc[c->chr[chr].svc].uuid;
+            from->uuid = c->chr[chr].uuid;
+            from->props = c->chr[chr].props;
+        }
         c->note_head = (k + 1) % NOTE_N;
         c->note_count--;
-        got = true;
     }
     pthread_mutex_unlock(&s_mu);
     return got;
