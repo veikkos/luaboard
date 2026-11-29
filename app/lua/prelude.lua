@@ -8,6 +8,13 @@
 local fail = sys._error
 local function check(ok, msg) if not ok then fail(msg) end end
 
+-- Under half of the tick's watchdog time is left. A loop of the built-in
+-- libraries that calls the app's functions one after another (a burst of
+-- messages, say) asks after each call and leaves the rest for the next tick
+-- when it says so: the app can't make such a loop shorter itself. (Looks
+-- sys._watchdog_left up at each call: tests stub it.)
+function sys._watchdog_low() return sys._watchdog_left() < 500 end
+
 ---------------------------------------------------------------- timers
 local timers, next_id = {}, 1
 timer = {}

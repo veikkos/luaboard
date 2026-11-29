@@ -279,6 +279,9 @@ function Client:_read_loop(gen)
         end
       end
     end                                           -- PINGRESP: last_recv updated above
+    -- A burst read in one go: the rest in the next tick once the callbacks
+    -- have used up half of this one's watchdog time.
+    if sys._watchdog_low() then yield() end
   end
 end
 

@@ -85,6 +85,7 @@ end)
     t.advance(1500);
     let v = t.eval("R.lost");
     t.check(v == "nil", "MQTT keepalive = 0 keeps the connection", |_| format!("lost: {v}; {}", log.text()));
+    burst(t, &broker);
     let ok = tcp_read(lp) == "hello from luaboard";
     t.check(ok, "net.listen: inbound TCP", |_| "net.listen".into());
     t.e(&["run", "mq.lua"]); // restart: old sockets must be closed
@@ -210,4 +211,45 @@ end)
     let v = t.eval(r#"(R:gsub("\n$", ""))"#);
     t.check(v == "hi by name", "a host name resolves and connects", |t| format!("by name: {}", t.eval("R")));
     t.stop();
+}
+
+/// A burst of messages read together: the read loop gives the device back
+/// between them when the tick's watchdog time runs low (here always:
+/// sys._watchdog_low stubbed), and a client closed by a callback gets no more.
+fn burst(t: &mut T, broker: &Broker) {
+    let bp = broker.port;
+    t.eval(&format!(
+        r#"RB, RB2, TICKS = {{}}, {{}}, 0
+task(function() while not RB.done do TICKS = TICKS + 1 yield() end end)
+REAL_LOW = sys._watchdog_low
+sys._watchdog_low = function() return true end
+task(function()
+  local mqtt = require("mqtt")
+  local c = assert(mqtt.connect("mqtt://127.0.0.1:{bp}", {{ client_id = "burst", username = "u", password = "p" }}))
+  assert(c:subscribe("burst/#", function(_, m) RB[#RB + 1] = m .. "@" .. TICKS end))
+  local c2 = assert(mqtt.connect("mqtt://127.0.0.1:{bp}", {{ client_id = "burst2", username = "u", password = "p" }}))
+  assert(c2:subscribe("burst2/#", function(_, m) RB2[#RB2 + 1] = m c2:close() end))
+  RB.ready = true
+  while #RB < 3 do yield() end
+  c:close()
+  sys._watchdog_low = REAL_LOW
+  RB.done = true
+end)"#
+    ));
+    t.wait_lua(2.0, "RB.ready");
+    broker.push_burst("burst/x", &["1", "2", "3"]);
+    broker.push_burst("burst2/x", &["1", "2", "3"]);
+    let ok = t.wait_lua(2.0, "RB.done");
+    let v = t.eval(
+        r#"local m, k = {}, {} for i, s in ipairs(RB) do m[i], k[i] = s:match("^(%d+)@(%d+)$") end
+return table.concat(m, " "), k[1] ~= k[2] and k[2] ~= k[3]"#,
+    );
+    t.check(
+        ok && v == "1 2 3\ttrue",
+        "MQTT: a burst of messages is spread over ticks when the watchdog's time runs low, in order, none lost",
+        |t| format!("burst: {}", t.eval("table.concat(RB, ' ')")),
+    );
+    t.advance(100);
+    let v = t.eval("table.concat(RB2, ' ')");
+    t.check(v == "1", "MQTT: a client closed during a burst gets no more of it", |_| format!("closed: {v}"));
 }

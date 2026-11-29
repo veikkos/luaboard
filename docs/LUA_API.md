@@ -79,7 +79,11 @@ end                     -- default rate 30 Hz, change with sys.rate(hz)
   immediately.
 * A watchdog limits each call into Lua to 1000 ms: the top-level chunk,
   `setup()`, and each tick (all due timers, task slices and `loop()`
-  together). Never busy-wait: use `loop()`, timers or tasks. The time spent
+  together). Never busy-wait: use `loop()`, timers or tasks. The built-in
+  libraries that call your functions one after another (`mqtt`
+  subscriptions, BLE scans and notifications) stop for the tick when its
+  time runs low and go on in the next, so a burst of messages is spread
+  over ticks. The time spent
   in `sys.delay`, `disp.jpeg`, TLS handshakes and `store`'s flash writes
   doesn't count, but no call can run longer than 10 s in all. Once it
   trips, `pcall` and `xpcall` still catch the error, but the next Lua

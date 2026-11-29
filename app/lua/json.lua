@@ -82,7 +82,7 @@ local function breathe()
   work = work + 1
   if work < 1000 then return end
   work = 0
-  if sys._watchdog_left() < 500 and in_task() and coroutine.isyieldable() then yield() end
+  if sys._watchdog_low() and in_task() and coroutine.isyieldable() then yield() end
 end
 
 local function decode_array(s, pos)

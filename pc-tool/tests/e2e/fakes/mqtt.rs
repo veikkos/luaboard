@@ -118,6 +118,24 @@ impl Broker {
         forward(&self.state.lock().unwrap(), topic, payload.as_bytes());
     }
 
+    /// push() of several messages, sent to each subscriber in one write: the
+    /// device reads them together, as a burst (BMW's stream resends the
+    /// car's whole set, one value per message).
+    pub fn push_burst(&self, topic: &str, payloads: &[&str]) {
+        self.log.line(format!("PUSHBURST {topic} {}", payloads.len()));
+        let mut all = Vec::new();
+        for p in payloads {
+            let mut b = mstr(topic.as_bytes());
+            b.extend_from_slice(p.as_bytes());
+            all.extend_from_slice(&packet(PUBLISH << 4, &b));
+        }
+        for s in &self.state.lock().unwrap().subs {
+            if matches(&s.filter, topic) {
+                let _ = s.out.send(all.clone());
+            }
+        }
+    }
+
     /// While silent, the broker reads and answers nothing.
     pub fn set_silent(&self, on: bool) {
         self.silent.store(on, Ordering::SeqCst);
