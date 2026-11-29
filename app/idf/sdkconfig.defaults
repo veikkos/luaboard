@@ -3,6 +3,9 @@ CONFIG_IDF_TARGET="esp32s3"
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_QUAD=y
+# 80 MHz, not 40: the screen buffer and the Lua heap are in PSRAM, and drawing
+# and allocation were bound by it (docs/BRINGUP.md).
+CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 
 # Internal RAM is the scarce one: about 350 KB of heap, and the main task's

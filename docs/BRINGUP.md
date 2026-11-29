@@ -83,6 +83,10 @@ a board other than a Lite.
 
 ## Storage and memory
 
+- PSRAM runs at 80 MHz (`sdkconfig.defaults`), not ESP-IDF's 40 MHz: the
+  screen buffer, the Lua heap and TLS buffers are in it, and a full-screen
+  clear went from 20 to 11 ms. Watch for crashes and odd memory errors that
+  only come when the board is warm, on a CoreS3 and an SE too.
 - How long `FORMAT`, `SAVE` and `INSTALL` take on the chip, so how much of
   the CLI's wait for each is margin (`FORMAT_TIMEOUT` 5 min 15 s,
   `FLASH_TIMEOUT` 60 s in pc-tool/src/device.rs). A `luaboard format` and an
