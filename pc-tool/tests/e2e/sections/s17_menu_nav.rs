@@ -30,6 +30,21 @@ fn running(t: &T) -> String {
     t.e(&["info"]).lines().filter(|l| l.contains("running")).collect::<Vec<_>>().join("\n")
 }
 
+/// A finger from (x0, y) to (x1, y), let go there: a drag, and a swipe to the right.
+fn swipe_right(t: &mut T, x0: i32, y: i32, x1: i32) {
+    let mid = (x0 + x1) / 2;
+    t.ctl(&[
+        &format!("touch={x0},{y}"),
+        "advance=50",
+        &format!("touch={mid},{y}"),
+        "advance=50",
+        &format!("touch={x1},{y}"),
+        "advance=50",
+        "touch=-",
+        "advance=250",
+    ]);
+}
+
 fn hold_at(t: &mut T, x: i32, y: i32) {
     t.ctl(&[&format!("touch={x},{y}"), "advance=1000", "touch=-", "advance=250"]);
 }
@@ -466,6 +481,34 @@ pub fn run(t: &mut T) {
     t.press("B");
     let ok = t.eval(MENU_PX) == "true" && !t.read("sim.err").contains("crash");
     t.check(ok, "... and B there leaves Settings", |_| "B on Back".into());
+    // A swipe to the right goes back, as Back does. At home there's nothing to go
+    // back to (there Back is an app's options): the screen stays as it was.
+    // (The first touch hides the buttons' focus: the shots come after one.)
+    swipe_right(t, 40, row(1), 260);
+    let home = t.shot("home_before_swipe.ppm");
+    swipe_right(t, 40, row(1), 260);
+    let after = t.shot("home_after_swipe.ppm");
+    let below_header = |s: &crate::harness::Ppm| s.px[30 * s.w * 3..].to_vec();
+    t.check(below_header(&home) == below_header(&after), "a swipe to the right at home does nothing", |_| {
+        "the home screen changed after a swipe to the right".into()
+    });
+    // The title, the header's left part: "luaboard" at home, "Settings" there.
+    let title = |s: &crate::harness::Ppm| {
+        (2..26).flat_map(|y| s.px[y * s.w * 3..(y * s.w + 150) * 3].to_vec()).collect::<Vec<u8>>()
+    };
+    let at_home = |t: &mut T, name: &str| title(&t.shot(name)) == title(&home);
+    t.tap_at(60, SETTINGS);
+    let opened = !at_home(t, "settings_swipe_1.ppm");
+    swipe_right(t, 30, row(4), 250);
+    let ok = opened && at_home(t, "settings_swipe_2.ppm");
+    t.check(ok, "a swipe to the right leaves Settings, as Back does", |_| {
+        format!("swipe back from Settings (opened: {opened})")
+    });
+    t.tap_at(60, SETTINGS);
+    swipe_right(t, 170, row(0), 250); // along the brightness bar: it slides
+    let ok = !at_home(t, "settings_swipe_3.ppm");
+    t.check(ok, "a swipe to the right along a bar slides it and stays in Settings", |_| "swipe on a bar".into());
+    settings_back(t);
     t.tap_at(60, SETTINGS); // brightness back to 60 (for the reboot check)
     t.tap_at(220, row(0));
     settings_back(t);

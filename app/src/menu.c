@@ -1865,6 +1865,16 @@ void menu_init(void)
     s_view = V_APP;
 }
 
+/* A swipe to the right is Back, as on a phone. Not at home: nothing to go
+   back to (there Back is the selected app's options). Not one that slid a
+   Settings bar. Up and down swipes: lists scroll with the drag instead. */
+static act_t swipe(const btn_event_t *e)
+{
+    if (e->what != 'r' || s_view == V_HOME) return M_NONE;
+    if (s_view == V_SETTINGS && bar_under(e->x0, e->y0)) return M_NONE;
+    return M_BACK;
+}
+
 /* A touch event as the menu sees it. A and C step through lists: on a
    press, and while held (the long press, then its repeats). */
 static act_t action(const btn_event_t *e)
@@ -1875,7 +1885,7 @@ static act_t action(const btn_event_t *e)
     case BTN_TAP: return M_TAP;
     case BTN_HOLD: return M_HOLD;
     case BTN_HOLD_UP: return M_TAP;                       /* a hold that did nothing: a tap after all */
-    case BTN_SWIPE: return M_NONE;                        /* lists scroll with the drag instead */
+    case BTN_SWIPE: return swipe(e);
     case BTN_DRAG: return e->what == 'e' ? M_DRAG_END : M_DRAG;
     }
     return M_NONE;

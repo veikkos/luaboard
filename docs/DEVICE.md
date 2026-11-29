@@ -7,8 +7,9 @@ The home screen lists the installed apps, then "+ Marketplace" (see
 stay App updates and Update available when there are any, and Settings.
 
 The whole menu works by touch: tap a row to open or change it, hold an app
-for its options, drag a list to scroll it, and tap or drag the brightness
-bar (with the buttons: B, then A and C, then B). The buttons do the same:
+for its options, drag a list to scroll it, swipe to the right to go back,
+and tap or drag the brightness bar (with the buttons: B, then A and C, then
+B). The buttons do the same:
 
 | Button | In the menu |
 |---|---|
