@@ -249,6 +249,7 @@ return table.concat(m, " "), k[1] ~= k[2] and k[2] ~= k[3]"#,
         "MQTT: a burst of messages is spread over ticks when the watchdog's time runs low, in order, none lost",
         |t| format!("burst: {}", t.eval("table.concat(RB, ' ')")),
     );
+    t.wait_lua(2.0, "#RB2 >= 1"); // (its own burst, sent on another connection)
     t.advance(100);
     let v = t.eval("table.concat(RB2, ' ')");
     t.check(v == "1", "MQTT: a client closed during a burst gets no more of it", |_| format!("closed: {v}"));
