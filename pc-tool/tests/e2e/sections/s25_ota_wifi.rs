@@ -43,16 +43,27 @@ pub fn run(t: &mut T) {
     if t.until(2.0, |_| raw.has("OK READY")) {
         r.push_str("ready: True\n");
     }
-    raw.send(&img[..65536.min(size)]);
+    // The device's clock runs in real time between control lines, and the CLI
+    // calls below can take seconds on a slow computer: a piece of the image
+    // after each keeps the upload's 3 s timeout from coming before its turn.
+    let mut off = 60000.min(size);
+    raw.send(&img[..off]);
+    let mut feed = |raw: &mut Raw| {
+        raw.send(&img[off..off + 1024]);
+        off += 1024;
+    };
     let v = wi(t, &["run", "keep"]).replace('\n', " ");
     r.push_str(&format!("wifi run: {v} \n"));
+    feed(&mut raw);
     if wi(t, &["info"]).contains("slot:") {
         r.push_str("wifi info: True\n");
     }
+    feed(&mut raw);
     // A Wi-Fi client that is logged in stays so while the update runs: a newer login
     // doesn't replace it (it may be the one sending the update), it is turned away.
     let _first = monitor(t, &tcp, "first.txt");
     t.until(2.0, |t| grep("^monitoring", &t.read("first.txt")));
+    feed(&mut raw);
     let late = wi(t, &["info"]).replace('\n', " ");
     // The image stops for 3 s of the device's time (just: the quiet after
     // counts too). The rest of it comes anyway, a PING inside each piece, a
@@ -60,13 +71,16 @@ pub fn run(t: &mut T) {
     // so the device's clock stands between the lines: on a slow computer,
     // bytes from another process could come later than the quiet the device
     // drops input until, and be taken as commands as they should then.
+    // The batch starts with one more piece of the image, so the 3 s count from
+    // here, where the clock stands.
+    let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let before = raw.pongs();
-    let mut lines = vec!["advance=3050".to_string()];
+    let mut lines = vec![format!("link={}", hex(&img[off..off + 64])), "advance=3050".to_string()];
     for i in 0..10 {
         let from = 65536 + i * 40;
         let mut piece = img[from..from + 40].to_vec();
         piece.extend_from_slice(b"\nPING\n");
-        lines.push(format!("link={}", piece.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+        lines.push(format!("link={}", hex(&piece)));
         lines.push("advance=100".to_string());
     }
     t.ctl(&lines.iter().map(String::as_str).collect::<Vec<_>>());
