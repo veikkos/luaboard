@@ -1,11 +1,13 @@
 # Changelog
 
-## 1.2.1 (not released yet)
+## 1.3.0
 
-The USB tether and updates over USB work from Windows.
+The USB tether and updates over USB work from Windows. A swipe right goes back.
 
+- In the menu, a swipe to the right goes back, as Back does.
 - On Windows, closing the port no longer leaves the board stuck until its reset button.
 - On Windows, big transfers (updates, the tether, uploads) no longer send bytes twice.
+- On Windows, the studio connects to a board's port by itself, and again after it was lost.
 - A board without Wi-Fi no longer restarts when an app connects without the tether.
 - A release carries the firmware's ELF, for the functions in a crash's report.
 
