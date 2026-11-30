@@ -37,7 +37,8 @@ fn is_address(frame: &str) -> bool {
 }
 
 /// ESP-IDF's addr2line for the ESP32-S3: on the PATH, or where Espressif's
-/// installer puts its tools (~/.espressif/tools/xtensa-esp-elf/<version>/).
+/// installer puts its tools (<tools>/xtensa-esp-elf/<version>/): IDF_TOOLS_PATH,
+/// ~/.espressif/tools, or on Windows C:\Espressif\tools.
 pub fn addr2line() -> Option<PathBuf> {
     let exe = format!("xtensa-esp32s3-elf-addr2line{}", std::env::consts::EXE_SUFFIX);
     if let Some(p) = std::env::var_os("PATH")
@@ -45,10 +46,17 @@ pub fn addr2line() -> Option<PathBuf> {
     {
         return Some(p);
     }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    let tools = Path::new(&home).join(".espressif/tools/xtensa-esp-elf");
-    let mut found: Vec<PathBuf> = std::fs::read_dir(tools)
-        .ok()?
+    let mut roots: Vec<PathBuf> = std::env::var_os("IDF_TOOLS_PATH").map(PathBuf::from).into_iter().collect();
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        roots.push(Path::new(&home).join(".espressif/tools"));
+    }
+    if cfg!(windows) {
+        roots.push(PathBuf::from(r"C:\Espressif\tools"));
+    }
+    let mut found: Vec<PathBuf> = roots
+        .iter()
+        .filter_map(|r| std::fs::read_dir(r.join("xtensa-esp-elf")).ok())
+        .flatten()
         .filter_map(|e| e.ok())
         .map(|e| e.path().join("xtensa-esp-elf/bin").join(&exe))
         .filter(|p| p.is_file())
@@ -131,7 +139,13 @@ pub fn describe(c: &Crash, elf: Option<&Path>) -> Vec<String> {
             (Some(elf), Some(_)) => {
                 note = Some(format!("{} is another build than {}: no function names", elf.display(), c.version))
             }
-            (None, _) => note = Some("for function names: the firmware's ELF from that build (--elf FILE)".into()),
+            (None, _) => {
+                note = Some(
+                    "for function names: the firmware's ELF from that build (--elf FILE; a release has it \
+                     among its files, luaboard-m5stack-cores3.elf)"
+                        .into(),
+                )
+            }
             (_, None) => note = Some("for function names: ESP-IDF's xtensa-esp32s3-elf-addr2line".into()),
         }
     }

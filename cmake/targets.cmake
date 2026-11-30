@@ -140,9 +140,19 @@ if(EIM)
         COMMAND ${CMAKE_COMMAND} -E chdir ${TOOLCHAIN_DIR}
                 ${IDF_ENV} ${EIM} install -i ${IDF_VERSION} -t esp32s3 -p ${TOOLCHAIN_DIR}
         USES_TERMINAL VERBATIM)
+    # Windows: a compile's include paths, under .toolchain in this folder,
+    # come to more than its 32K command line takes; a response file holds them.
+    set(IDF_DEFS "")
+    if(WIN32)
+        set(IDF_DEFS "-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON ")
+    endif()
     add_custom_target(fw
+        # (eim run's exit is 0 on Windows even when idf.py fails: the image
+        # being there again is what says the build worked)
+        COMMAND ${CMAKE_COMMAND} -E rm -f ${FW_IMAGE}
         COMMAND ${IDF_ENV} BOARD=${BOARD}
-                ${EIM} run "idf.py -B ${IDF_BUILD} build merge-bin -o ${FW_IMAGE}" ${IDF_VERSION}
+                ${EIM} run "idf.py -B ${IDF_BUILD} ${IDF_DEFS}build merge-bin -o ${FW_IMAGE}" ${IDF_VERSION}
+        COMMAND ${CMAKE_COMMAND} -E md5sum ${FW_IMAGE}
         COMMAND ${CMAKE_COMMAND} -E echo "firmware image: ${FW_IMAGE}"
         WORKING_DIRECTORY ${ROOT}/app/idf USES_TERMINAL VERBATIM)
     add_custom_target(flash

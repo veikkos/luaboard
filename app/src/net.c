@@ -342,6 +342,12 @@ const char *sim_wifi_net(void);
 
 void net_init(void)
 {
+    /* The TCP/IP stack runs without Wi-Fi too: a script's connection that
+       doesn't go through the USB tether (none, or it ended) looks its name
+       up or opens a socket, and lwIP asserts if its thread was never
+       started. Then those fail as without a network, instead of a crash. */
+    esp_err_t stack = esp_netif_init();
+    if (stack != ESP_OK) ESP_LOGE(TAG, "TCP/IP stack start failed: %s", esp_err_to_name(stack));
     char ssid[33], pass[65];
     nvs_str(NVS_KEY_WIFI_SSID, ssid, sizeof ssid);
     nvs_str(NVS_KEY_WIFI_PASS, pass, sizeof pass);

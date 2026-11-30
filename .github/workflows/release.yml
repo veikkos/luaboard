@@ -103,9 +103,11 @@ jobs:
                 -DBOARD=m5stack-cores3 -DOUT="$GITHUB_WORKSPACE/build/release" -DDRY_RUN="$DRY_RUN" \
                 -P tools/release.cmake
           # The device's update (the app part alone, what the manifest points
-          # at) and the whole flash image for people (luaboard flash).
+          # at) and the whole flash image for people (luaboard flash). And the
+          # ELF, for a crash's functions and lines (luaboard crash --elf).
           cp build/idf/luaboard.bin build/release/luaboard-m5stack-cores3-update.bin
           cp build/luaboard-m5stack-cores3.bin build/release/
+          cp build/idf/luaboard.elf build/release/luaboard-m5stack-cores3.elf
           cat build/release/manifest-m5stack-cores3.json
           ls -l build/release
         env:
@@ -116,6 +118,7 @@ jobs:
           path: |
             build/release/luaboard-m5stack-cores3-update.bin
             build/release/luaboard-m5stack-cores3.bin
+            build/release/luaboard-m5stack-cores3.elf
             build/release/manifest-m5stack-cores3.json
             build/release/notes.md
 
@@ -251,6 +254,7 @@ jobs:
           files: |
             release/luaboard-m5stack-cores3-update.bin
             release/luaboard-m5stack-cores3.bin
+            release/luaboard-m5stack-cores3.elf
             release/manifest-m5stack-cores3.json
             release/luaboard-*.zip
             release/luaboard-*.tar.gz

@@ -139,11 +139,24 @@ pub trait Link: Read + Write + Send {
     /// returns as soon as some comes. A serial port's write waits as long
     /// for room.
     fn set_wait(&mut self, wait: Duration);
+    /// The most bytes one write is to be given (`write_all_reading`).
+    fn write_at_most(&self) -> usize {
+        usize::MAX
+    }
 }
 
 impl Link for Box<dyn serialport::SerialPort> {
     fn set_wait(&mut self, wait: Duration) {
         let _ = self.set_timeout(wait);
+    }
+
+    /// Windows: a write the wait ends is an error (ERROR_SEM_TIMEOUT), with
+    /// no word of what of it went, and some had: written again, the device
+    /// got those bytes twice (an update's image, the tether's frames). One
+    /// USB packet (64 bytes) at a time goes whole or not at all.
+    #[cfg(windows)]
+    fn write_at_most(&self) -> usize {
+        64
     }
 }
 
@@ -162,8 +175,9 @@ pub fn write_all_reading(
     let waiting =
         |e: &io::Error| matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted);
     let mut moved = Instant::now();
+    let most = link.write_at_most();
     while !data.is_empty() {
-        match link.write(data) {
+        match link.write(&data[..data.len().min(most)]) {
             Ok(0) => return Err(io::Error::new(ErrorKind::BrokenPipe, "device disconnected")),
             Ok(n) => {
                 data = &data[n..];
@@ -222,6 +236,12 @@ pub fn open_link_poll(path: &str, baud: u32, wait: Duration) -> Result<Box<dyn L
             // DTR first, and an open never resets the device (an update that
             // is just booting would be rolled back by the bootloader).
             let _ = p.write_data_terminal_ready(true);
+            // Not on Windows: there closing a port with RTS up resets the
+            // ESP32-S3 (its USB serial reads DTR going down first, RTS still
+            // up, as a reset), into the ROM's download mode, where it stays
+            // until its reset button: the next open had no answer. DTR alone
+            // is "run" for it too.
+            #[cfg(not(windows))]
             let _ = p.write_request_to_send(true);
             Ok(Box::new(p))
         }

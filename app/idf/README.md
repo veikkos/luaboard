@@ -10,12 +10,15 @@ Espressif's installer `eim` sets up ESP-IDF, on macOS, Windows or Linux:
 
 ```sh
 brew tap espressif/eim && brew trust espressif/eim && brew install eim   # macOS
-# Windows, Linux: https://docs.espressif.com/projects/idf-im-ui/ (eim on the PATH)
+winget install Espressif.EIM-CLI                                         # Windows
+# Linux: https://docs.espressif.com/projects/idf-im-ui/ (eim on the PATH)
 cmake --build --preset default --target toolchain   # ESP-IDF into ./.toolchain (~2-3 GB)
 ```
 
 ESP-IDF needs Python 3.10 to 3.13 (eim checks). Compilers go to
-`~/.espressif`. `eim remove v6.0.3` and deleting `.toolchain` remove it again.
+`~/.espressif`, on Windows `C:\Espressif` (a short path: the toolchain
+doesn't take long ones). `eim remove v6.0.3` and deleting `.toolchain`
+remove it again.
 
 ## Build and flash
 

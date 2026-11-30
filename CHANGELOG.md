@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 (not released yet)
+
+The USB tether and updates over USB work from Windows.
+
+- On Windows, closing the port no longer leaves the board stuck until its reset button.
+- On Windows, big transfers (updates, the tether, uploads) no longer send bytes twice.
+- A board without Wi-Fi no longer restarts when an app connects without the tether.
+- A release carries the firmware's ELF, for the functions in a crash's report.
+
 ## 1.2.0
 
 Faster on the board: drawing, JSON and Lua.
