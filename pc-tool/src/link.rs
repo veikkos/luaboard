@@ -122,13 +122,16 @@ pub fn sim_ports() -> Vec<String> {
 /// the simulator's link), or on Windows a COM port the system lists (COM10
 /// is no path: `exists` is false for it).
 pub fn port_present(path: &str) -> bool {
-    if std::path::Path::new(path).exists() {
-        return true;
-    }
-    #[cfg(windows)]
-    if let Ok(ports) = serialport::available_ports() {
-        return ports.iter().any(|p| p.port_name.eq_ignore_ascii_case(path));
-    }
+    std::path::Path::new(path).exists() || listed_com_port(path)
+}
+
+#[cfg(windows)]
+fn listed_com_port(path: &str) -> bool {
+    serialport::available_ports().is_ok_and(|ports| ports.iter().any(|p| p.port_name.eq_ignore_ascii_case(path)))
+}
+
+#[cfg(not(windows))]
+fn listed_com_port(_: &str) -> bool {
     false
 }
 
