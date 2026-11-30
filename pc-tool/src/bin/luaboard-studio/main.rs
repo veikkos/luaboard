@@ -247,7 +247,7 @@ impl Studio {
             s.add_template();
         }
         s.pick_entry();
-        if luaboard::wifi::parse_tcp_port(&s.port).is_some() || std::path::Path::new(&s.port).exists() {
+        if luaboard::wifi::parse_tcp_port(&s.port).is_some() || luaboard::port_present(&s.port) {
             s.send(Cmd::Connect(s.port.clone()));
         } else {
             s.send(Cmd::Await(s.port.clone()));

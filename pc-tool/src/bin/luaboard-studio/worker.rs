@@ -269,7 +269,7 @@ pub(crate) fn worker(rx: Receiver<Cmd>, tx: Sender<Ev>, ctx: egui::Context) {
             } else if let Some(port) = want.as_ref().filter(|_| std::time::Instant::now() >= next_retry) {
                 // Lost link: quietly retry, e.g. until a new simulator instance appears.
                 next_retry = std::time::Instant::now() + Duration::from_secs(1);
-                if luaboard::wifi::parse_tcp_port(port).is_some() || std::path::Path::new(port).exists() {
+                if luaboard::wifi::parse_tcp_port(port).is_some() || luaboard::port_present(port) {
                     match connect(port) {
                         Ok((d, info)) => dev = Some(adopt(port, info, d, &send)),
                         Err(ConnectError::NotPaired(error)) => {

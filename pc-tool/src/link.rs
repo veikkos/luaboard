@@ -118,6 +118,20 @@ pub fn sim_ports() -> Vec<String> {
     }
 }
 
+/// Whether the serial port is there to open: a path that exists (a tty,
+/// the simulator's link), or on Windows a COM port the system lists (COM10
+/// is no path: `exists` is false for it).
+pub fn port_present(path: &str) -> bool {
+    if std::path::Path::new(path).exists() {
+        return true;
+    }
+    #[cfg(windows)]
+    if let Ok(ports) = serialport::available_ports() {
+        return ports.iter().any(|p| p.port_name.eq_ignore_ascii_case(path));
+    }
+    false
+}
+
 /// Serial ports worth offering to the user: the simulators, then real ports.
 pub fn list_ports() -> Vec<String> {
     let mut out = sim_ports();
