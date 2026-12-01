@@ -81,6 +81,7 @@ $E -p tcp://192.168.1.23:3333 ls
 | `touch X Y`, `touch A\|B\|C`, `touch power` `[--hold MS]` | Touch the device from here: a point on the screen, a touch button, or the power key. `--hold 800` is a long press |
 | `awake [MINUTES\|off]` | Keep the device awake that long (screen on, no turning itself off), for working on it from here. `off` ends it, alone shows what's left |
 | `volume [0..100]`, `brightness [10..100]` | Show or set the Volume and Brightness settings, as their bars in Settings do (volume 0 is off) |
+| `restart` | Restart the device, as after power-on: its app stops (its store written) and the autostart app starts |
 | `eval CODE` | Run Lua and print the result |
 | `monitor [--secs N]` | Stream output and events |
 | `tether [--allow-local] [--no-open]` | Lend the device this computer's network over USB while it has no Wi-Fi, and stream its output. Its apps and update checks then connect through this computer, TLS still checked on the device. A browser login an app asks for meanwhile is done as `browser` does it (the device needs the tether to finish it, so the two can't run apart). `--allow-local` lets them reach this computer's own addresses (`127.0.0.1`) too, see [USB tether](../docs/PROTOCOL.md#usb-tether) |

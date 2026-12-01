@@ -170,6 +170,9 @@ enum Cmd {
         #[arg(value_name = "10..100")]
         percent: Option<String>,
     },
+    /// Restart the device, as after power-on: its app stops (its store
+    /// written) and the autostart app starts
+    Restart,
     /// Show the device's clock (set from the network once Wi-Fi is up)
     Time {
         /// Ask the time server now (it's also refreshed every 6 h by itself)
@@ -708,6 +711,11 @@ fn main() -> Result<()> {
         Cmd::Awake { minutes } => {
             let mut dev = open()?;
             println!("{}", dev.awake(minutes.as_deref(), a)?);
+        }
+        Cmd::Restart => {
+            let mut dev = open()?;
+            dev.restart(a)?;
+            println!("restarting");
         }
         Cmd::Time { sync } => {
             let mut dev = open()?;

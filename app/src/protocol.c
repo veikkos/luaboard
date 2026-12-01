@@ -10,6 +10,7 @@
 #include "app_config.h"
 #include "app_update.h"
 #include "lua_api.h"
+#include "auto_update.h"
 #include "menu.h"
 #include "appdata.h"
 #include "crash.h"
@@ -20,6 +21,7 @@
 #include "crc32.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_system.h"
 #include "hw.h"
 #include "lua.h"
 #include "nvs.h"
@@ -456,6 +458,42 @@ static void cmd_brightness(char *args)
     reply_ok("BRIGHTNESS %d", settings_brightness());
 }
 
+/* RESTART: in a moment (the reply goes out first), the app stops as at any
+   stop (its store written), the Wi-Fi clients are sent away, and the device
+   restarts, as after power-on: into the autostart app. Not while an update
+   installs. */
+static struct {
+    uint32_t at;                         /* hw_millis() of the next step, 0: none asked */
+    bool dropped;                        /* the clients were sent away */
+} s_restart;
+
+static void cmd_restart(char *args)
+{
+    if (*next_word(&args)) { reply_err("usage: RESTART"); return; }
+    if (app_install_busy() || auto_update_active()) { reply_err("an update is installing: try again when it's done"); return; }
+    reply_ok("RESTARTING");
+    s_restart.at = (hw_millis() + 200) | 1;
+}
+
+static void restart_poll(void)
+{
+    if (!s_restart.at || (int32_t)(hw_millis() - s_restart.at) < 0) return;
+    if (!s_restart.dropped) {
+        if (script_running()) {
+            proto_eventf("stopped %s (restart)", script_current());
+            script_stop();
+        }
+        /* A reset doesn't close TCP connections: a PC on Wi-Fi would wait
+           on a dead one. Give the closing a moment to go out. */
+        net_drop_clients("restarting");
+        s_restart.dropped = true;
+        s_restart.at = (hw_millis() + 200) | 1;
+        return;
+    }
+    ESP_LOGI(TAG, "restarting (RESTART)");
+    esp_restart();
+}
+
 /* The app on the screen (running, or stopped on its error screen) if it's
    `app`, or any app when `app` is NULL. Fills `path` with its "<app>/<file>". */
 static bool app_on_screen(const char *app, char *path, size_t cap)
@@ -881,6 +919,7 @@ static const struct {
     { "AWAKE", cmd_awake, false },
     { "VOLUME", cmd_volume, false },
     { "BRIGHTNESS", cmd_brightness, false },
+    { "RESTART", cmd_restart, false },
     { "RM", cmd_rm, false },
     { "RUN", cmd_run, false },
     { "STOP", cmd_stop, false },
@@ -1057,4 +1096,5 @@ void proto_poll(void)
     for (int i = 0; i < PROTO_MAX_LINKS; i++)
         if (s_sessions[i].used) poll_session(&s_sessions[i]);
     tun_poll(hw_millis());     /* (after them: lines that came while the loop was busy count) */
+    restart_poll();
 }

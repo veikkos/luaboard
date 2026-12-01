@@ -615,6 +615,11 @@ impl Device {
         self.command(&cmd, a).map(|r| r.0)
     }
 
+    /// Restart the device (RESTART): it answers, then restarts a moment later.
+    pub fn restart(&mut self, a: &mut dyn FnMut(Msg)) -> Result<()> {
+        self.command("RESTART", a).map(|_| ())
+    }
+
     pub fn apps(&mut self, a: &mut dyn FnMut(Msg)) -> Result<Vec<AppInfo>> {
         let (_, lines) = self.command("APPS", a)?;
         lines
