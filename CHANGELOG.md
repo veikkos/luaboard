@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 (not released yet)
+
+Updates can install themselves.
+
+- Settings > Updates is off, check or auto. On auto, the board installs app and firmware updates before Turn off after turns it off.
+
 ## 1.3.0
 
 The USB tether and updates over USB work from Windows. A swipe right goes back.

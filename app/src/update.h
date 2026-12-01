@@ -41,3 +41,12 @@ bool update_install(char *err, size_t cap);
 /** After settings_set_update_mode: off drops a check in flight and the
  *  release known; on checks a minute later (with Wi-Fi up). */
 void update_setting_changed(void);
+/** Whether release u won't run an installed app (not a RAM-only one): its
+ *  lua_api outside u's range, as the update screen lists them. */
+bool update_breaks_apps(const update_manifest_t *u);
+/** update_install's download, or the update it feeds, is under way (until
+ *  the reboot, or the menu is back after a failure). */
+bool update_installing(void);
+/** Give up on update_install's download ("aborted"): the running firmware
+ *  stays. */
+void update_install_abort(void);

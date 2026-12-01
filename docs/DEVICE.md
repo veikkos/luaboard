@@ -119,12 +119,30 @@ with an error), nothing changes: the running firmware stays, and the screen
 says what went wrong with a way back to the menu. Apps, settings and Wi-Fi
 stay through an update.
 
+### Updates on auto
+
+With Updates on auto, the device installs what it found when Turn off after
+turns it off: the app updates first, then a newer firmware release, as long as
+that release runs every installed app (one that doesn't stays an offer). It
+does this only with Wi-Fi joined and the battery at 30% or more; otherwise it
+just turns off. The app that was running is stopped as for any off, and the
+screen stays dark. After a firmware update the device restarts into the new
+firmware and goes straight back off. The next time it's turned on, the app
+comes back as usual, and the menu, if it opens to that, says what was
+installed.
+
+A touch while it installs wakes the screen, which shows how far it is, and
+the device stays on afterwards, running the app again (or, after a firmware
+update, restarting into it). A failed install leaves what's installed as it
+was and the device turns off anyway; the next off tries again. All of it
+takes at most ten minutes.
+
 ## Apps from the marketplace
 
 The [marketplace](https://github.com/veikkos/luaboard-marketplace) is where apps are published, each in its own folder
-with a version, a license and a README. With Wi-Fi joined and Check for
-updates on, the device reads the marketplace's index along with the firmware
-check (a minute after it connects, then daily). Nothing is installed unless
+with a version, a license and a README. With Wi-Fi joined and Updates on
+check or auto, the device reads the marketplace's index along with the firmware
+check (a minute after it connects, then daily). On check, nothing is installed unless
 you tap.
 
 "+ Marketplace", the last row of the home list, opens every app this firmware

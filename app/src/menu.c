@@ -1547,6 +1547,7 @@ void menu_show(void)
 
 void menu_toast(const char *msg)
 {
+    ESP_LOGI(TAG, "toast %s", msg);
     snprintf(s_toast, sizeof s_toast, "%s", msg);
     s_toast_until = (hw_millis() + 4000) | 1;   /* 0 means no toast */
     redraw();

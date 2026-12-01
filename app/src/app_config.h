@@ -152,6 +152,7 @@
 #define NVS_KEY_BOOT_FAILS   "bootfails"
 #define NVS_KEY_RESUME       "resume"             /* the app that ran when the device turned itself off: started at the next boot */
 #define NVS_KEY_AUTO_DONE    "auto_done"          /* what Updates on auto installed: a toast at the next boot into the menu */
+#define NVS_KEY_AUTO_OFF     "auto_off"           /* 1: the boot after Updates on auto installed firmware goes straight back off */
 #define NVS_KEY_OTA          "ota"                /* an update until it's proven (ota.c) */
 #define NVS_KEY_OTA_FAILED   "ota_failed"         /* the version an update rolled back from */
 #define NVS_KEY_WIFI_KEY     "wifikey"            /* pairing key for the Wi-Fi link, see auth.c */

@@ -11,26 +11,26 @@ use super::market::{self, app_json, checks, flash};
 use crate::fakes::marketplace::FakeMarket;
 use crate::harness::{ui, T};
 
-fn main_v(n: u32) -> String {
+pub fn main_v(n: u32) -> String {
     format!("N = {n}\nfunction loop() end\n")
 }
 
-fn publish(market: &FakeMarket, version: &str, n: u32) {
+pub fn publish(market: &FakeMarket, version: &str, n: u32) {
     let json = app_json("hello", version);
     market.add("hello", "Hello", version, 1, &[("app.json", json.as_bytes()), ("main.lua", main_v(n).as_bytes())], &[]);
 }
 
 /// Where the device's log is now; `since` reads it from there.
-fn mark(t: &T) -> usize {
+pub fn mark(t: &T) -> usize {
     t.read("sim.err").len()
 }
 
-fn since(t: &T, from: usize) -> String {
+pub fn since(t: &T, from: usize) -> String {
     t.read("sim.err").get(from..).unwrap_or("").to_string()
 }
 
 /// The parts, one after the other, in `text`.
-fn in_order(text: &str, parts: &[&str]) -> bool {
+pub fn in_order(text: &str, parts: &[&str]) -> bool {
     let mut at = 0;
     for p in parts {
         match text[at..].find(p) {
@@ -42,15 +42,15 @@ fn in_order(text: &str, parts: &[&str]) -> bool {
 }
 
 /// The device's last lines about this (for failure messages).
-fn said(text: &str) -> String {
-    let keep = |l: &&str| [" auto: ", " apps: ", " power: "].iter().any(|k| l.contains(k));
+pub fn said(text: &str) -> String {
+    let keep = |l: &&str| [" auto: ", " apps: ", " power: ", " update: "].iter().any(|k| l.contains(k));
     let lines: Vec<&str> = text.lines().filter(keep).collect();
     lines[lines.len().saturating_sub(5)..].join(" / ")
 }
 
 /// Settings > Updates tapped `taps` times (off -> check -> auto), then home
 /// (the power key: a CoreS3 has no B).
-fn updates_row(t: &mut T, taps: usize) -> String {
+pub fn updates_row(t: &mut T, taps: usize) -> String {
     t.tap_at(60, ui::SETTINGS);
     for _ in 0..taps {
         t.tap_at(60, ui::row(6));
@@ -62,7 +62,7 @@ fn updates_row(t: &mut T, taps: usize) -> String {
 /// A minute and more with no touch, on USB power; then unplugged, the
 /// setting turns the device off: what the device said meanwhile, and
 /// whether it is off.
-fn unplug(t: &mut T) -> (String, bool) {
+pub fn unplug(t: &mut T) -> (String, bool) {
     t.advance(61_000);
     let m = mark(t);
     t.ctl(&["usb=0", "advance=1500"]);
@@ -73,7 +73,7 @@ fn unplug(t: &mut T) -> (String, bool) {
 
 /// USB plugged in turns the board on; Wi-Fi joins and the marketplace check
 /// a minute later is over.
-fn plug_in(t: &mut T) -> bool {
+pub fn plug_in(t: &mut T) -> bool {
     t.ctl(&["usb=1"]);
     let on = t.until(3.0, |t| t.eval("sys.info().boot") == "power");
     let n = checks(t);

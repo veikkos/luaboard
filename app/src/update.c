@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "app_config.h"
+#include "appmeta.h"
 #include "check_sched.h"
 #include "board.h"
 #include "esp_log.h"
@@ -16,6 +17,7 @@
 #include "ota.h"
 #include "protocol.h"
 #include "settings.h"
+#include "vfs.h"
 
 #ifndef ESP_PLATFORM
 /* The simulator's options (--set update_url=, update_every=; declared in
@@ -282,4 +284,24 @@ void update_setting_changed(void)
     if (s_http) return;                  /* the check under way sets the next */
     check_sched_reset(&s_sched);         /* else when Wi-Fi comes up */
     if (net_online()) check_sched_soon(&s_sched, hw_millis(), UPDATE_FIRST_CHECK_MS);
+}
+
+bool update_breaks_apps(const update_manifest_t *u)
+{
+    static vfs_app_t apps[VFS_MAX_APPS];
+    int n = vfs_apps(apps, VFS_MAX_APPS);
+    for (int i = 0; i < n; i++) {
+        if (apps[i].state == VFS_RAM) continue;   /* the restart takes them anyway */
+        app_meta_t m;
+        app_meta_load(apps[i].name, &m);
+        if (!app_meta_runs_on(&m, u->lua_api_min, u->lua_api)) return true;
+    }
+    return false;
+}
+
+bool update_installing(void) { return s_dl || ota_active(); }
+
+void update_install_abort(void)
+{
+    if (s_dl) install_over("aborted", NULL);
 }

@@ -84,6 +84,7 @@ void app_main(void)
     settings_init();
     clock_init();
     power_init();
+    auto_update_boot();                /* after Updates on auto installed firmware: back off */
     hw_backlight(settings_brightness());
     hw_watchdog_stretch(WATCHDOG_FORMAT_MS);   /* the first boot formats the apps partition: slow */
     vfs_init();
