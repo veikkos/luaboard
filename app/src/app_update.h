@@ -59,6 +59,9 @@ const apps_entry_t *app_update_for(const char *app);
  *  no index, the app isn't in it, or it is running. */
 bool app_install_start(const char *app, char *err, size_t cap);
 bool app_install_busy(void);
+/** Give up on the install under way, as a failure "aborted": the installed
+ *  version stays as it was. */
+void app_install_abort(void);
 /** The app being (or last) installed. */
 const char *app_install_app(void);
 /** How far it is, 0..100, and the file it is on. */

@@ -51,6 +51,7 @@ mod s48_secrets_push;
 mod s49_sim_wifi;
 mod s50_lua_api;
 mod s51_tether;
+mod s52_auto_update;
 pub mod update;
 
 pub type Section = fn(&mut T);
@@ -103,4 +104,5 @@ pub const ALL: &[(&str, Section)] = &[
     ("49-sim-wifi", s49_sim_wifi::run),
     ("50-lua-api", s50_lua_api::run),
     ("51-tether", s51_tether::run),
+    ("52-auto-update", s52_auto_update::run),
 ];

@@ -330,6 +330,11 @@ bool app_install_start(const char *app, char *err, size_t cap)
 
 bool app_install_busy(void) { return s_in.busy; }
 
+void app_install_abort(void)
+{
+    if (s_in.busy) install_over("aborted");
+}
+
 const char *app_install_app(void) { return s_in.e.name; }
 
 int app_install_pct(void)

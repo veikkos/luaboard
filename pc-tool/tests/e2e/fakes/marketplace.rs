@@ -5,11 +5,12 @@
 //!   GET /<commit>/<app>/<path>    200, that file of the version published at that commit
 //!
 //! Every request is logged as one line: "INDEX", "FILE <app>/<path>",
-//! "FAIL <path>" (fail_once), "MISSING <path>" (404). cut sends part of a
+//! "FAIL <path>" (fail_once), "MISSING <path>" (404), "HOLD <app>/<path>" (a
+//! request held until release). cut sends part of a
 //! file and closes the connection.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -40,6 +41,7 @@ pub struct FakeMarket {
     pub port: u16,
     pub log: Log,
     state: Arc<Mutex<State>>,
+    held: Arc<(Mutex<HashSet<String>>, Condvar)>,
     server: Server,
 }
 
@@ -51,12 +53,32 @@ impl FakeMarket {
     pub fn start(cert: &Cert) -> FakeMarket {
         let log = Log::default();
         let state = Arc::new(Mutex::new(State::default()));
-        let (log2, state2) = (log.clone(), state.clone());
+        let held: Arc<(Mutex<HashSet<String>>, Condvar)> = Arc::default();
+        let (log2, state2, held2) = (log.clone(), state.clone(), held.clone());
         let server = http::serve(
             http::Opts { tls: Some(cert.config.clone()), ..Default::default() },
-            Arc::new(move |r: &Request| handle(r, &log2, &mut state2.lock().unwrap())),
+            Arc::new(move |r: &Request| {
+                wait_while_held(r.path(), &log2, &held2);
+                handle(r, &log2, &mut state2.lock().unwrap())
+            }),
         );
-        FakeMarket { port: server.port, log, state, server }
+        FakeMarket { port: server.port, log, state, held, server }
+    }
+
+    /// Requests for <app>/<path> (any commit) wait, logged "HOLD <app>/<path>",
+    /// until `release`.
+    pub fn hold(&self, app_path: &str) {
+        self.held.0.lock().unwrap().insert(app_path.into());
+    }
+
+    pub fn release(&self, app_path: &str) {
+        self.held.0.lock().unwrap().remove(app_path);
+        self.held.1.notify_all();
+    }
+
+    /// <app>/<path> is served as published again (after `corrupt`).
+    pub fn heal(&self, app_path: &str) {
+        self.state.lock().unwrap().corrupt.remove(app_path);
     }
 
     /// The base the device takes as --set apps_url.
@@ -139,6 +161,22 @@ fn index(st: &State) -> String {
         );
     }
     serde_json::to_string_pretty(&json!({"format": 1, "apps": apps})).unwrap()
+}
+
+/// A file request for a held <app>/<path> waits for its release (at most 30 s).
+fn wait_while_held(path: &str, log: &Log, held: &(Mutex<HashSet<String>>, Condvar)) {
+    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let [_, app, file] = parts.as_slice() else { return };
+    let key = format!("{app}/{file}");
+    let mut set = held.0.lock().unwrap();
+    if !set.contains(&key) {
+        return;
+    }
+    log.line(format!("HOLD {key}"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while set.contains(&key) && std::time::Instant::now() < deadline {
+        set = held.1.wait_timeout(set, std::time::Duration::from_millis(100)).unwrap().0;
+    }
 }
 
 fn handle(r: &Request, log: &Log, st: &mut State) -> Response {

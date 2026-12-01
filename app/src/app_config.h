@@ -115,6 +115,9 @@
 /* An install's download still going after this long is given up: a server
    that keeps sending, slowly, is never idle (HTTPC_IDLE_MS). */
 #define UPDATE_INSTALL_MAX_MS (10 * 60 * 1000)
+/* Updates on auto (auto_update.c): all it installs before an off, at most
+   this long; what is under way then is given up. */
+#define AUTO_UPDATE_MAX_MS    (10 * 60 * 1000)
 /* The HTTP client (httpc.c): a request with no progress this long fails;
    redirects followed at most. */
 #define HTTPC_IDLE_MS         15000
@@ -148,6 +151,7 @@
 #define NVS_KEY_WIFI_PASS    "wifi_pass"
 #define NVS_KEY_BOOT_FAILS   "bootfails"
 #define NVS_KEY_RESUME       "resume"             /* the app that ran when the device turned itself off: started at the next boot */
+#define NVS_KEY_AUTO_DONE    "auto_done"          /* what Updates on auto installed: a toast at the next boot into the menu */
 #define NVS_KEY_OTA          "ota"                /* an update until it's proven (ota.c) */
 #define NVS_KEY_OTA_FAILED   "ota_failed"         /* the version an update rolled back from */
 #define NVS_KEY_WIFI_KEY     "wifikey"            /* pairing key for the Wi-Fi link, see auth.c */

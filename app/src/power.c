@@ -1,5 +1,6 @@
 #include "power.h"
 #include "app_update.h"
+#include "auto_update.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -36,6 +37,16 @@ static struct {
     uint32_t polled;             /* the power key and USB power: read every ACT_POLL_MS */
 } s_act;
 
+/* The off under way: the app it stopped, and for the setting's off whether
+   Updates on auto had its turn (auto_update.c), with the idle time then. */
+static struct {
+    bool stopped;
+    bool tried;
+    uint32_t idle_since;
+    char app[64];                /* its folder, "" from the menu */
+    char cur[96];                /* "<app>/<file>" */
+} s_off;
+
 #define ACT_POLL_MS 50
 
 bool power_acting_off(void) { return s_act.on; }
@@ -70,7 +81,7 @@ void power_init(void)
 const char *power_boot_reason(void) { return s_boot; }
 
 /* The app to start again at the next boot ("" = none). */
-static void resume_note(const char *app) { settings_store(NVS_KEY_RESUME, app, *app ? strlen(app) + 1 : 0); }
+void power_note_resume(const char *app) { settings_store(NVS_KEY_RESUME, app, *app ? strlen(app) + 1 : 0); }
 
 bool power_resume_app(char *app, size_t cap)
 {
@@ -144,28 +155,62 @@ static void act_poll(void)
         uint32_t left = (s_act.until - now) / 1000 + OFF_BOOT_ALLOWANCE_S;
         if (wake_plan(left, known, rtc, &plan) != WAKE_OK) return;
     }
-    resume_note(s_act.app);
+    power_note_resume(s_act.app);
     hw_power_off(s_act.timed ? &plan : NULL);
+}
+
+/* Someone touched the device while Updates on auto installed before the
+   setting's off: it stays on, and the app it stopped runs again. */
+static void off_dropped(void)
+{
+    ESP_LOGI(TAG, "off by=setting dropped: touched while updating");
+    proto_eventf("off dropped by=setting");
+    s_req.pending = false;
+    s_off.stopped = s_off.tried = false;
+    buttons_reset();                 /* the touch that woke it isn't for the app or the menu */
+    char err[200];
+    if (!s_off.cur[0]) menu_show();
+    else if (script_run(s_off.cur, err, sizeof err)) proto_eventf("started %s", script_current());
+    else proto_eventf("error %s", err);          /* the error screen is up */
 }
 
 void power_poll(void)
 {
     /* A firmware update has the device until it reboots or fails, an app
-       install until it's done: nothing turns the device off under them, and
-       an acted-out off doesn't end (and start the app) over them. What was
-       asked for waits. */
-    if (ota_active() || app_install_busy()) return;
+       install until it's done, the updates before an off until they're
+       over: nothing turns the device off under them, and an acted-out off
+       doesn't end (and start the app) over them. What was asked for waits. */
+    if (ota_active() || app_install_busy() || auto_update_active()) return;
     if (s_act.on) { act_poll(); return; }
     if (!s_req.pending) idle_poll();
     if (!s_req.pending) return;
-    s_req.pending = false;
-    char app[64] = "", cur[96] = "";
-    if (script_running()) {
-        snprintf(cur, sizeof cur, "%s", script_current());
-        script_app(app, sizeof app);
-        script_stop();               /* as sys.exit() ends it: store written, connections closed */
-        proto_eventf("stopped %s (off)", cur);
+    if (!s_off.stopped) {
+        s_off.stopped = true;
+        s_off.app[0] = s_off.cur[0] = 0;
+        if (script_running()) {
+            snprintf(s_off.cur, sizeof s_off.cur, "%s", script_current());
+            script_app(s_off.app, sizeof s_off.app);
+            script_stop();           /* as sys.exit() ends it: store written, connections closed */
+            proto_eventf("stopped %s (off)", s_off.cur);
+        }
     }
+    /* The setting's off: Updates on auto installs what it knows first. A
+       touch meanwhile (the idle time starts over) keeps the device on. */
+    if (!strcmp(s_req.by, "setting")) {
+        if (!s_off.tried) {
+            s_off.tried = true;
+            s_off.idle_since = sleep_idle_since();
+            if (auto_update_start(s_off.app)) return;
+        } else if (sleep_idle_since() != s_off.idle_since) {
+            off_dropped();
+            return;
+        }
+    }
+    s_req.pending = false;
+    s_off.stopped = s_off.tried = false;
+    char app[64], cur[96];
+    snprintf(app, sizeof app, "%s", s_off.app);
+    snprintf(cur, sizeof cur, "%s", s_off.cur);
     char wake[16] = "none";
     if (s_req.timed) snprintf(wake, sizeof wake, "%u", (unsigned)s_req.plan.after_s);
     proto_eventf("off wake=%s by=%s", wake, s_req.by);
@@ -181,6 +226,6 @@ void power_poll(void)
         sleep_now();
         return;
     }
-    resume_note(app);                /* the next boot starts it again (or, from the menu, nothing) */
+    power_note_resume(app);                /* the next boot starts it again (or, from the menu, nothing) */
     hw_power_off(s_req.timed ? &s_req.plan : NULL);
 }

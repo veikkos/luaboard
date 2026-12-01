@@ -12,6 +12,7 @@
 #include "app_config.h"
 #include "app_update.h"
 #include "appmeta.h"
+#include "auto_update.h"
 #include "clock.h"
 #include "cstack.h"
 #include "board.h"
@@ -199,6 +200,12 @@ void app_main(void)
         snprintf(msg, sizeof msg, "updated to %s", fw_version());
         menu_toast(msg);
     }
+    /* What Updates on auto installed before the last off, once; over an
+       app that came back it isn't shown. */
+    char done[64];
+    size_t done_len = settings_take(NVS_KEY_AUTO_DONE, done, sizeof done - 1);
+    done[done_len] = 0;
+    if (done_len && !script_running()) menu_toast(done);
 
     for (;;) {
         hw_cpu_busy(true);              /* full speed for the work; 80 MHz while it waits (below) */
@@ -211,13 +218,15 @@ void app_main(void)
         update_poll();                  /* (starts no check while an update runs) */
         app_update_poll();
         sound_poll();
-        /* An update has the screen until it reboots; a device that acts
-           off (on USB power) runs nothing until it's turned on. */
-        if (!ota_active() && !power_acting_off()) {
+        /* An update has the screen until it reboots, Updates on auto until
+           it's done before an off; a device that acts off (on USB power)
+           runs nothing until it's turned on. */
+        if (!ota_active() && !power_acting_off() && !auto_update_active()) {
             script_tick();
             menu_tick();
         }
         vfs_data_poll();
+        auto_update_poll();
         power_poll();                   /* sys.off: turns the device off (and doesn't return) */
 
         /* Stopped (left, error) or ran long enough: a later crash isn't a loop. */

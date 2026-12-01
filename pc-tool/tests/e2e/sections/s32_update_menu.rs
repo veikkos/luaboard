@@ -126,7 +126,9 @@ pub fn run(t: &mut T) {
     let ver = info(t, "update");
     let offer = tap_row(t);
     let ok = mode == "auto" && ver == "v1.1.0" && offer.starts_with("update offer ver=v1.1.0");
-    t.check(ok, "Updates: check -> auto, and the row stays", |_| format!("updates: {mode}, update: {ver}, offer: {offer}"));
+    t.check(ok, "Updates: check -> auto, and the row stays", |_| {
+        format!("updates: {mode}, update: {ver}, offer: {offer}")
+    });
     t.press_for("B", 1000);
 
     let mode = updates_row(t, 1);

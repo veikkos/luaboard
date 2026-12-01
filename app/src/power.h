@@ -40,3 +40,5 @@ bool power_acting_off(void);
  *  next boot starts it again in place of the autostart app, whichever way
  *  the device came on. Read once: the note is gone after this call. */
 bool power_resume_app(char *app, size_t cap);
+/** Note the app the next boot starts again ("" none), as turning off does. */
+void power_note_resume(const char *app);
