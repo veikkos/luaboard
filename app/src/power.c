@@ -51,6 +51,8 @@ static struct {
 
 bool power_acting_off(void) { return s_act.on; }
 
+bool power_off_pending(void) { return s_req.pending; }
+
 static bool s_keep_on;           /* an app holds off the Turn off after setting */
 static uint32_t s_idle_checked;
 

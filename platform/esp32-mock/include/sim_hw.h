@@ -71,6 +71,10 @@ uint32_t sim_update_every(void);
  *  sets its interval too. */
 void sim_apps_set_url(const char *url);
 const char *sim_apps_url(void);
+/** Updates on auto at night: the minute after 03:00 (0..119) this board
+ *  picks (--set night_pick=, for tests); -1 (default): a random one. */
+void sim_auto_set_night_pick(int min);
+int sim_auto_night_pick(void);
 
 /* ---- Serial links ------------------------------------------------------ */
 /** Route a UART's TX/RX to the host's serial link (host.h). */

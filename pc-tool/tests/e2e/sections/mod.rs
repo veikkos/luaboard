@@ -53,6 +53,7 @@ mod s50_lua_api;
 mod s51_tether;
 mod s52_auto_update;
 mod s53_auto_update_fw;
+mod s54_auto_update_night;
 pub mod update;
 
 pub type Section = fn(&mut T);
@@ -107,4 +108,5 @@ pub const ALL: &[(&str, Section)] = &[
     ("51-tether", s51_tether::run),
     ("52-auto-update", s52_auto_update::run),
     ("53-auto-update-fw", s53_auto_update_fw::run),
+    ("54-auto-update-night", s54_auto_update_night::run),
 ];

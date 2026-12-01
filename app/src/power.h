@@ -36,6 +36,8 @@ bool power_kept_on(void);
  *  again in a fresh Lua state, as after a boot. True meanwhile: the main
  *  loop runs no script and no menu. */
 bool power_acting_off(void);
+/** An off was asked for (sys.off, the setting) and hasn't happened yet. */
+bool power_off_pending(void);
 /** The app that was running when the firmware turned the device off: the
  *  next boot starts it again in place of the autostart app, whichever way
  *  the device came on. Read once: the note is gone after this call. */

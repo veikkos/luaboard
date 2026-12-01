@@ -22,3 +22,9 @@ void sim_apps_set_url(const char *url) { snprintf(s_apps, sizeof s_apps, "%s", u
 const char *sim_apps_url(void) { return s_apps[0] ? s_apps : NULL; }
 
 uint32_t sim_update_every(void) { return s_every; }
+
+static int s_night_pick = -1;           /* -1: the firmware's random one */
+
+void sim_auto_set_night_pick(int min) { s_night_pick = min; }
+
+int sim_auto_night_pick(void) { return s_night_pick; }

@@ -103,6 +103,8 @@ static void usage(const char *argv0)
         "                      wifi_net=NAME: the network the board joins while it\n"
         "                      has none set up (default: none)\n"
         "                      fw_version=V: the version the firmware reports\n"
+        "                      night_pick=MIN: Updates on auto installs at night\n"
+        "                      from 03:00 plus MIN, 0-119 (default: a random one)\n"
         "  --control PORT      a TCP port on 127.0.0.1 ([127.0.0.1:]PORT, 0: any free\n"
         "                      one, printed) taking KEY=VALUE lines (the --set keys)\n"
         "                      while running, advance=MS to fast-forward the clock\n"
@@ -317,6 +319,13 @@ static bool sim_set(const char *key, const char *val)
         long ms = strtol(val, &end, 10);
         if (!*val || *end || ms < 1000) return false;
         sim_update_set_every((uint32_t)ms);
+        return true;
+    }
+    if (!strcmp(key, "night_pick")) {                 /* Updates on auto: the minute after 03:00 it installs from */
+        char *end;
+        long min = strtol(val, &end, 10);
+        if (!*val || *end || min < 0 || min > 119) return false;
+        sim_auto_set_night_pick((int)min);
         return true;
     }
     if (!strcmp(key, "fw_version")) {                 /* the version the firmware reports */
@@ -821,7 +830,7 @@ int main(int argc, char **argv)
         if (!eq || (size_t)(eq - s_o.sets[i]) >= sizeof key) { usage(argv[0]); return 2; }
         snprintf(key, sizeof key, "%.*s", (int)(eq - s_o.sets[i]), s_o.sets[i]);
         bool every_boot = !strncmp(key, "ble", 3) || !strcmp(key, "update_url") || !strcmp(key, "apps_url") ||
-                          !strcmp(key, "update_every") || !strcmp(key, "wifi_net");
+                          !strcmp(key, "update_every") || !strcmp(key, "wifi_net") || !strcmp(key, "night_pick");
         if (s_o.keep && !every_boot) continue;
         if (!sim_set(key, eq + 1)) {
             fprintf(stderr, "unknown or invalid --set %s (board keys: %s %s)\n", s_o.sets[i], sim_board_set_help(),

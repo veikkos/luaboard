@@ -1,4 +1,5 @@
-/* Updates on auto: installing before Turn off after. See auto_update.h. */
+/* Updates on auto: installing before Turn off after, or at night. See
+   auto_update.h. */
 #include "auto_update.h"
 
 #include <stdio.h>
@@ -8,25 +9,37 @@
 #include "app_update.h"
 #include "auto_rules.h"
 #include "buttons.h"
+#include "clock.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "hw.h"
+#include "menu.h"
 #include "net.h"
+#include "ota.h"
 #include "power.h"
 #include "protocol.h"
 #include "screens.h"
+#include "script.h"
 #include "settings.h"
 #include "sleep.h"
 #include "update.h"
 #include "vfs.h"
 
+#ifndef ESP_PLATFORM
+/* The simulator's --set night_pick= (sim_hw.h): -1 none. */
+int sim_auto_night_pick(void);
+#endif
+
 static const char *TAG = "auto";
 
 static struct {
     bool active;
+    bool night;                         /* at night: nothing turns off, the app starts again */
     uint32_t started;
     uint32_t idle_since;                /* sleep_idle_since() at the start: a touch changes it */
     bool woken;
-    char app[VFS_APP_NAME_MAX];         /* the app the off stopped, "" none */
+    char app[VFS_APP_NAME_MAX];         /* the app stopped for it, "" none */
+    char cur[96];                       /* ... its "<app>/<file>", to start again at night */
     char names[VFS_MAX_APPS][VFS_APP_NAME_MAX];   /* the apps to update, taken at the start */
     int n, i, ok;
     bool installing;                    /* names[i] is being installed */
@@ -35,6 +48,10 @@ static struct {
     int shown;                          /* the progress last drawn, -1 none */
     bool was_dark;
 } s;
+
+static int s_pick = -1;                 /* this board's minute after 03:00, 0..119 */
+static int s_tried_night = -1;          /* the local day (year * 400 + day of year) it last tried */
+static uint32_t s_looked;               /* hw_millis() the night was last looked at */
 
 static void failed(const char *what, const char *why)
 {
@@ -50,21 +67,29 @@ static const update_manifest_t *fw_allowed(void)
     return u && !update_manual() && !update_breaks_apps(u) ? u : NULL;
 }
 
-/* What it installed, for the toast at the next boot into the menu ("" none). */
-static void note_done(const char *fw_ver)
+/* What it installed, "" for nothing. */
+static void done_text(char *msg, size_t cap, const char *fw_ver)
 {
-    char msg[64] = "updated: ";
-    if (fw_ver) snprintf(msg + strlen(msg), sizeof msg - strlen(msg), "firmware %s%s", fw_ver, s.ok ? ", " : "");
-    if (s.ok) snprintf(msg + strlen(msg), sizeof msg - strlen(msg), "%d app%s", s.ok, s.ok == 1 ? "" : "s");
-    if (fw_ver || s.ok) settings_store(NVS_KEY_AUTO_DONE, msg, strlen(msg));
-    else settings_store(NVS_KEY_AUTO_DONE, "", 0);
+    msg[0] = 0;
+    if (!fw_ver && !s.ok) return;
+    snprintf(msg, cap, "updated: ");
+    if (fw_ver) snprintf(msg + strlen(msg), cap - strlen(msg), "firmware %s%s", fw_ver, s.ok ? ", " : "");
+    if (s.ok) snprintf(msg + strlen(msg), cap - strlen(msg), "%d app%s", s.ok, s.ok == 1 ? "" : "s");
 }
 
-/* Over without a reboot: the setting's off goes on (power.c). */
+/* ... noted for the toast at the next boot into the menu. */
+static void note_done(const char *fw_ver)
+{
+    char msg[64];
+    done_text(msg, sizeof msg, fw_ver);
+    settings_store(NVS_KEY_AUTO_DONE, msg, strlen(msg));
+}
+
+/* Over without a reboot. Before an off, the off goes on (power.c); at
+   night the app starts again, or the menu is back saying what changed. */
 static void finish(void)
 {
     s.active = false;
-    note_done(NULL);
     if (s.why[0]) {
         ESP_LOGW(TAG, "failed %s (%d/%d apps updated)", s.why, s.ok, s.n);
         proto_eventf("auto-update failed %s", s.why);
@@ -72,6 +97,17 @@ static void finish(void)
         ESP_LOGI(TAG, "done fw=- apps=%d/%d", s.ok, s.n);
         proto_eventf("auto-update done fw=- apps=%d/%d", s.ok, s.n);
     }
+    if (!s.night) { note_done(NULL); return; }
+    settings_store(NVS_KEY_AUTO_DONE, "", 0);
+    buttons_reset();
+    char err[200];
+    if (!s.cur[0]) {
+        char msg[64];
+        done_text(msg, sizeof msg, NULL);
+        menu_show();
+        if (msg[0]) menu_toast(msg);
+    } else if (script_run(s.cur, err, sizeof err)) proto_eventf("started %s", script_current());
+    else proto_eventf("error %s", err);          /* the error screen is up */
 }
 
 /* The firmware's install is over without a reboot: it failed. */
@@ -85,14 +121,15 @@ static void fw_failed(const char *why)
 }
 
 /* The apps are done: the firmware, if one is still allowed (the apps just
-   updated may run on it now). Its boot goes straight back off
-   (auto_update_boot), the app the off stopped noted for the boot after. */
+   updated may run on it now). The app stopped for it is noted for the boot
+   after. Before an off, that boot goes straight back off
+   (auto_update_boot). */
 static void fw_step(void)
 {
     const update_manifest_t *u = fw_allowed();
     if (!u) { finish(); return; }
     power_note_resume(s.app);
-    if (!s.woken) settings_store(NVS_KEY_AUTO_OFF, "\1", 1);
+    if (!s.night && !s.woken) settings_store(NVS_KEY_AUTO_OFF, "\1", 1);
     note_done(u->version);
     ESP_LOGI(TAG, "done fw=%s apps=%d/%d: the firmware's reboot is next", u->version, s.ok, s.n);
     proto_eventf("auto-update done fw=%s apps=%d/%d", u->version, s.ok, s.n);
@@ -132,46 +169,100 @@ static void next(void)
     fw_step();
 }
 
-bool auto_update_start(const char *app)
+/* Whether to install now: NULL, or why not (auto_rules_skip). */
+static const char *skip_now(void)
 {
-    const update_manifest_t *u = fw_allowed();
     auto_facts_t f = {
         .auto_on = settings_update_mode() == UPDATES_AUTO,
-        .fw = u != NULL,
+        .fw = fw_allowed() != NULL,
         .apps = app_update_count(),
         .online = net_online(),
         .battery = hw_battery_percent(),
+        .usb = hw_usb_powered(),
     };
-    const char *skip = auto_rules_skip(&f);
-    if (skip) {
-        if (strcmp(skip, "off") && strcmp(skip, "nothing")) {
-            ESP_LOGI(TAG, "skip %s (battery %d%%)", skip, f.battery);
-            proto_eventf("auto-update skip %s", skip);
-        }
-        return false;
-    }
+    return auto_rules_skip(&f);
+}
+
+/* Start installing, the app already stopped (`app` its folder, `cur` its
+   "<app>/<file>"; "" none). */
+static void begin(const char *app, const char *cur, bool night)
+{
+    const update_manifest_t *u = fw_allowed();
     memset(&s, 0, sizeof s);
     s.active = true;
+    s.night = night;
     s.started = hw_millis();
     s.idle_since = sleep_idle_since();
     s.shown = -1;
     s.was_dark = true;
     snprintf(s.app, sizeof s.app, "%s", app);
-    for (int i = 0; i < f.apps && s.n < VFS_MAX_APPS; i++) {
+    snprintf(s.cur, sizeof s.cur, "%s", cur);
+    int n = app_update_count();
+    for (int i = 0; i < n && s.n < VFS_MAX_APPS; i++) {
         const apps_entry_t *e = app_update_at(i);
         if (e) snprintf(s.names[s.n++], sizeof s.names[0], "%s", e->name);
     }
     ESP_LOGI(TAG, "start fw=%s apps=%d", u ? u->version : "-", s.n);
     proto_eventf("auto-update start fw=%s apps=%d", u ? u->version : "-", s.n);
     next();
+}
+
+bool auto_update_start(const char *app)
+{
+    const char *skip = skip_now();
+    if (skip) {
+        if (strcmp(skip, "off") && strcmp(skip, "nothing")) {
+            ESP_LOGI(TAG, "skip %s (battery %d%%)", skip, hw_battery_percent());
+            proto_eventf("auto-update skip %s", skip);
+        }
+        return false;
+    }
+    begin(app, "", false);
     return true;
 }
 
 bool auto_update_active(void) { return s.active; }
 
+static int night_pick(void)
+{
+#ifndef ESP_PLATFORM
+    if (sim_auto_night_pick() >= 0) return sim_auto_night_pick();
+#endif
+    if (s_pick < 0) s_pick = (int)(esp_random() % (AUTO_NIGHT_TO_MIN - AUTO_NIGHT_FROM_MIN));
+    return s_pick;
+}
+
+/* A board that stays on: once a night, in its window, after AUTO_NIGHT_IDLE_MS
+   without a touch, with no computer holding it awake. An app's
+   sys.keep_on doesn't hold it off. Looked at once a second. */
+static void night_poll(void)
+{
+    uint32_t now = hw_millis();
+    if (now - s_looked < 1000) return;
+    s_looked = now;
+    if (settings_update_mode() != UPDATES_AUTO || !clock_valid()) return;
+    struct tm tm;
+    clock_local(clock_now(), &tm, NULL);
+    int night = tm.tm_year * 400 + tm.tm_yday;
+    if (night == s_tried_night || !auto_rules_night(tm.tm_hour * 60 + tm.tm_min, night_pick())) return;
+    if (now - sleep_idle_since() < AUTO_NIGHT_IDLE_MS || sleep_stay_awake_left(now)) return;
+    if (ota_active() || app_install_busy() || power_acting_off() || power_off_pending()) return;
+    if (skip_now()) return;             /* (nothing yet, or no network: it may come later tonight) */
+    s_tried_night = night;
+    char app[VFS_APP_NAME_MAX] = "", cur[96] = "";
+    if (script_running()) {
+        snprintf(cur, sizeof cur, "%s", script_current());
+        script_app(app, sizeof app);
+        script_stop();                  /* as sys.exit() ends it: store written, connections closed */
+        proto_eventf("stopped %s (auto update)", cur);
+    }
+    ESP_LOGI(TAG, "night: %02d:%02d, idle %u min", tm.tm_hour, tm.tm_min, (unsigned)((now - sleep_idle_since()) / 60000));
+    begin(app, cur, true);
+}
+
 void auto_update_poll(void)
 {
-    if (!s.active) return;
+    if (!s.active) { night_poll(); return; }
     buttons_sample();                   /* the menu doesn't run meanwhile: a touch still wakes the screen */
     if (!s.woken && sleep_idle_since() != s.idle_since) {
         s.woken = true;                 /* someone is there: no going off after it */

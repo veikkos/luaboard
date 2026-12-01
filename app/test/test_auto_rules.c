@@ -25,13 +25,28 @@ void test_auto_rules(int *total, int *failed)
     f = base, f.apps = 0, f.fw = true;
     CHECK(is(auto_rules_skip(&f), NULL));
     f = base, f.online = false;
-    CHECK(is(auto_rules_skip(&f), "no-wifi"));
+    CHECK(is(auto_rules_skip(&f), "no-network"));
     f = base, f.battery = 29;
     CHECK(is(auto_rules_skip(&f), "battery"));
     f = base, f.battery = -1;                       /* unknown */
     CHECK(is(auto_rules_skip(&f), "battery"));
     f = base, f.auto_on = false, f.apps = 0;        /* off comes first */
     CHECK(is(auto_rules_skip(&f), "off"));
+    f = base, f.usb = true, f.battery = -1;         /* on USB power the battery doesn't count */
+    CHECK(is(auto_rules_skip(&f), NULL));
+    f = base, f.usb = false, f.battery = -1;
+    CHECK(is(auto_rules_skip(&f), "battery"));
+
+    /* The night's window: from 03:00 plus the board's pick (0..119
+       minutes) until 05:00, local minutes of the day. */
+    CHECK(!auto_rules_night(179, 0));
+    CHECK(auto_rules_night(180, 0));
+    CHECK(auto_rules_night(299, 0));
+    CHECK(!auto_rules_night(300, 0));
+    CHECK(auto_rules_night(180 + 47, 47));
+    CHECK(!auto_rules_night(180 + 46, 47));
+    CHECK(auto_rules_night(299, 119));
+    CHECK(!auto_rules_night(1439, 0) && !auto_rules_night(0, 0));
 
     *total += check_total;
     *failed += check_failed;

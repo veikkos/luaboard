@@ -118,6 +118,9 @@
 /* Updates on auto (auto_update.c): all it installs before an off, at most
    this long; what is under way then is given up. */
 #define AUTO_UPDATE_MAX_MS    (10 * 60 * 1000)
+/* ... and at night, for a board that stays on, only this long after the
+   last touch. */
+#define AUTO_NIGHT_IDLE_MS    (30 * 60 * 1000)
 /* The HTTP client (httpc.c): a request with no progress this long fails;
    redirects followed at most. */
 #define HTTPC_IDLE_MS         15000
