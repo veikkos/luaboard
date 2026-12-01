@@ -161,11 +161,12 @@ static void act_poll(void)
     hw_power_off(s_act.timed ? &plan : NULL);
 }
 
-/* Someone touched the device while Updates on auto installed before the
-   setting's off: it stays on, and the app it stopped runs again. */
+/* Someone touched the device, or plugged USB in (where the setting doesn't
+   act), while Updates on auto installed before the setting's off: it stays
+   on, and the app it stopped runs again. */
 static void off_dropped(void)
 {
-    ESP_LOGI(TAG, "off by=setting dropped: touched while updating");
+    ESP_LOGI(TAG, "off by=setting dropped: touched or plugged in while updating");
     proto_eventf("off dropped by=setting");
     s_req.pending = false;
     s_off.stopped = s_off.tried = false;
@@ -197,13 +198,14 @@ void power_poll(void)
         }
     }
     /* The setting's off: Updates on auto installs what it knows first. A
-       touch meanwhile (the idle time starts over) keeps the device on. */
+       touch meanwhile (the idle time starts over), or USB plugged in, keeps
+       the device on. */
     if (!strcmp(s_req.by, "setting")) {
         if (!s_off.tried) {
             s_off.tried = true;
             s_off.idle_since = sleep_idle_since();
             if (auto_update_start(s_off.app)) return;
-        } else if (sleep_idle_since() != s_off.idle_since) {
+        } else if (sleep_idle_since() != s_off.idle_since || hw_usb_powered()) {
             off_dropped();
             return;
         }

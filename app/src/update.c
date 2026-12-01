@@ -42,6 +42,7 @@ static httpc_t *s_dl;                   /* an install's download in flight (an u
 static uint32_t s_dl_start;             /* hw_millis when it began */
 static size_t s_dl_size;                /* the bytes the manifest says the image has */
 static const char *s_dl_why;            /* why on_image stopped it, NULL if it didn't */
+static char s_bad[32];                  /* the release that was rolled back (NVS_KEY_UPD_BAD), "" none */
 
 /* Where the manifest is; NULL: nowhere, no checks (a simulator without
    --set update_url, so it never reaches GitHub on its own). */
@@ -183,10 +184,13 @@ static void install_over(const char *why, const char *full)
     }
     httpc_free(s_dl);                   /* (after: why and full may be its) */
     s_dl = NULL;
-    if (why) return;
+    if (why) { settings_store(NVS_KEY_UPD_TRYING, "", 0); return; }
     char msg[200];
     if (ota_finish(msg, sizeof msg)) ESP_LOGI(TAG, "installed %s", msg);
-    else ESP_LOGW(TAG, "install failed: %s", msg);
+    else {
+        settings_store(NVS_KEY_UPD_TRYING, "", 0);
+        ESP_LOGW(TAG, "install failed: %s", msg);
+    }
 }
 
 static void install_poll(void)
@@ -213,7 +217,21 @@ void update_init(void)
     const char *url = manifest_url();
     if (url) ESP_LOGI(TAG, "releases from %s", url);
     else ESP_LOGI(TAG, "no manifest address: no update checks");
+    /* A release pulled here that kept crashing, and this firmware is back:
+       Updates on auto leaves it alone from now on (it is still offered). */
+    char trying[sizeof s_bad];
+    size_t n = settings_load(NVS_KEY_UPD_TRYING, trying, sizeof trying - 1);
+    trying[n] = 0;
+    if (n && !strcmp(ota_state(), "rolledback")) {
+        ESP_LOGW(TAG, "%s was rolled back: Updates on auto won't install it again", trying);
+        settings_store(NVS_KEY_UPD_BAD, trying, n);
+        settings_store(NVS_KEY_UPD_TRYING, "", 0);
+    }
+    n = settings_load(NVS_KEY_UPD_BAD, s_bad, sizeof s_bad - 1);
+    s_bad[n] = 0;
 }
+
+bool update_rolled_back(const char *version) { return s_bad[0] && !strcmp(s_bad, version); }
 
 void update_poll(void)
 {
@@ -267,6 +285,7 @@ bool update_install(char *err, size_t cap)
         s_dl = NULL;
         return false;
     }
+    settings_store(NVS_KEY_UPD_TRYING, u->version, strlen(u->version));   /* until proven or rolled back */
     ESP_LOGI(TAG, "installing %s: %zu bytes from %s", u->version, u->size, u->url);
     return true;
 }

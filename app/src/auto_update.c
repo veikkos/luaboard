@@ -59,12 +59,25 @@ static void failed(const char *what, const char *why)
     if (!s.why[0]) snprintf(s.why, sizeof s.why, "%s: %s", what, why);
 }
 
-/* The release it may install: known, installable from here, and running
-   every installed app. */
-static const update_manifest_t *fw_allowed(void)
+/* An app uploaded and not saved yet (it is gone after a restart). */
+static bool unsaved_uploads(void)
+{
+    static vfs_app_t apps[VFS_MAX_APPS];
+    int n = vfs_apps(apps, VFS_MAX_APPS);
+    for (int i = 0; i < n; i++)
+        if (apps[i].state == VFS_RAM) return true;
+    return false;
+}
+
+/* The release it may install: known, installable from here, not one that
+   was rolled back here, and running every installed app. At night also not
+   while an upload isn't saved: before an off it is lost anyway, but at night
+   nobody turned the device off. */
+static const update_manifest_t *fw_allowed(bool night)
 {
     const update_manifest_t *u = update_available();
-    return u && !update_manual() && !update_breaks_apps(u) ? u : NULL;
+    if (!u || update_manual() || update_rolled_back(u->version) || update_breaks_apps(u)) return NULL;
+    return night && unsaved_uploads() ? NULL : u;
 }
 
 /* What it installed, "" for nothing. */
@@ -110,12 +123,14 @@ static void finish(void)
     else proto_eventf("error %s", err);          /* the error screen is up */
 }
 
-/* The firmware's install is over without a reboot: it failed. */
+/* The firmware's install is over without a reboot: it failed. The notes for
+   its boot go: no app to start at some later boot (an off writes its own). */
 static void fw_failed(const char *why)
 {
     s.fw = false;
     char off;
     settings_take(NVS_KEY_AUTO_OFF, &off, 1);
+    power_note_resume("");
     failed("firmware", why);
     finish();
 }
@@ -126,7 +141,7 @@ static void fw_failed(const char *why)
    (auto_update_boot). */
 static void fw_step(void)
 {
-    const update_manifest_t *u = fw_allowed();
+    const update_manifest_t *u = fw_allowed(s.night);
     if (!u) { finish(); return; }
     power_note_resume(s.app);
     if (!s.night && !s.woken) settings_store(NVS_KEY_AUTO_OFF, "\1", 1);
@@ -170,11 +185,11 @@ static void next(void)
 }
 
 /* Whether to install now: NULL, or why not (auto_rules_skip). */
-static const char *skip_now(void)
+static const char *skip_now(bool night)
 {
     auto_facts_t f = {
         .auto_on = settings_update_mode() == UPDATES_AUTO,
-        .fw = fw_allowed() != NULL,
+        .fw = fw_allowed(night) != NULL,
         .apps = app_update_count(),
         .online = net_online(),
         .battery = hw_battery_percent(),
@@ -187,7 +202,7 @@ static const char *skip_now(void)
    "<app>/<file>"; "" none). */
 static void begin(const char *app, const char *cur, bool night)
 {
-    const update_manifest_t *u = fw_allowed();
+    const update_manifest_t *u = fw_allowed(night);
     memset(&s, 0, sizeof s);
     s.active = true;
     s.night = night;
@@ -209,7 +224,7 @@ static void begin(const char *app, const char *cur, bool night)
 
 bool auto_update_start(const char *app)
 {
-    const char *skip = skip_now();
+    const char *skip = skip_now(false);
     if (skip) {
         if (strcmp(skip, "off") && strcmp(skip, "nothing")) {
             ESP_LOGI(TAG, "skip %s (battery %d%%)", skip, hw_battery_percent());
@@ -247,7 +262,7 @@ static void night_poll(void)
     if (night == s_tried_night || !auto_rules_night(tm.tm_hour * 60 + tm.tm_min, night_pick())) return;
     if (now - sleep_idle_since() < AUTO_NIGHT_IDLE_MS || sleep_stay_awake_left(now)) return;
     if (ota_active() || app_install_busy() || power_acting_off() || power_off_pending()) return;
-    if (skip_now()) return;             /* (nothing yet, or no network: it may come later tonight) */
+    if (skip_now(true)) return;             /* (nothing yet, or no network: it may come later tonight) */
     s_tried_night = night;
     char app[VFS_APP_NAME_MAX] = "", cur[96] = "";
     if (script_running()) {
@@ -296,6 +311,13 @@ void auto_update_boot(void)
 {
     char off = 0;
     if (settings_take(NVS_KEY_AUTO_OFF, &off, 1) != 1 || !off) return;
+    /* Not the new firmware's first boot: it crashed and this is the old one
+       back (the bootloader went back). That boot is an ordinary one: it
+       notes the rollback and says so. */
+    if (!ota_just_updated()) {
+        ESP_LOGW(TAG, "off after update: not the update's first boot (%s), a normal boot", ota_state());
+        return;
+    }
     if (hw_usb_powered()) {
         ESP_LOGI(TAG, "off after update: on USB power, a normal boot");
         return;

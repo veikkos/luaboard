@@ -158,6 +158,8 @@
 #define NVS_KEY_AUTO_OFF     "auto_off"           /* 1: the boot after Updates on auto installed firmware goes straight back off */
 #define NVS_KEY_OTA          "ota"                /* an update until it's proven (ota.c) */
 #define NVS_KEY_OTA_FAILED   "ota_failed"         /* the version an update rolled back from */
+#define NVS_KEY_UPD_TRYING   "upd_trying"         /* the release a pulled update installed, until it's proven (ota.c) or rolled back */
+#define NVS_KEY_UPD_BAD      "upd_bad"            /* the release that was rolled back: Updates on auto doesn't install it again */
 #define NVS_KEY_WIFI_KEY     "wifikey"            /* pairing key for the Wi-Fi link, see auth.c */
 #define NVS_SECRETS_NS       "secrets"            /* secrets.set(): one key per secret */
 #define SECRET_MAX_LEN       2048

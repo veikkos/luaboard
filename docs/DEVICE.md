@@ -125,17 +125,19 @@ With Updates on auto, the device installs what it found when Turn off after
 turns it off: the app updates first, then a newer firmware release, as long as
 that release runs every installed app (one that doesn't stays an offer). It
 does this only with a network (Wi-Fi, or the USB tether) and, on battery, 30%
-or more; otherwise it just turns off. The app that was running is stopped as for any off, and the
-screen stays dark. After a firmware update the device restarts into the new
-firmware and goes straight back off. The next time it's turned on, the app
-comes back as usual, and the menu, if it opens to that, says what was
-installed.
+or more; otherwise it just turns off. The app that was running is stopped as
+for any off, and the screen stays dark. After a firmware update the device
+restarts into the new firmware and goes straight back off. The next time it's
+turned on, the app comes back as usual, and the menu, if it opens to that,
+says what was installed.
 
-A touch while it installs wakes the screen, which shows how far it is, and
-the device stays on afterwards, running the app again (or, after a firmware
-update, restarting into it). A failed install leaves what's installed as it
-was and the device turns off anyway; the next off tries again. All of it
-takes at most ten minutes.
+A touch while it installs, or USB plugged in, wakes the screen, which shows
+how far it is, and the device stays on afterwards, running the app again (or,
+after a firmware update, restarting into it). A failed install leaves what's
+installed as it was and the device turns off anyway; the next off tries
+again. All of it takes at most ten minutes. A release that kept crashing and
+was rolled back (see below) isn't installed again on auto; it is still
+offered, to install by hand.
 
 A device that stays on (on USB power, where Turn off after doesn't act, or
 with Turn off after on never) updates at night instead: once a night, from a
@@ -143,8 +145,9 @@ minute between 03:00 and 05:00 it picks at boot, when nobody has touched it
 for half an hour and no computer keeps it awake (`luaboard awake`). It needs
 the time (from the network, the clock chip or the computer). The app running
 is stopped for it, even one that keeps the device on, and starts again
-afterwards; new firmware restarts the device into it. A failure waits for
-the next night.
+afterwards; new firmware restarts the device into it, but not while an app
+uploaded from a computer isn't saved yet (the restart would drop it). A
+failure waits for the next night.
 
 ## Apps from the marketplace
 

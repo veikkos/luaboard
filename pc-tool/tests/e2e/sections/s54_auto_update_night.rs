@@ -8,6 +8,7 @@
 use std::fs;
 
 use super::market::{self, app_json, flash};
+use super::ota::has_app;
 use super::s52_auto_update::{in_order, mark, said, since, updates_row};
 use super::update::bin_url;
 use crate::fakes::marketplace::FakeMarket;
@@ -82,8 +83,38 @@ pub fn run(t: &mut T) {
         format!("updates {mode}, update {}, app_updates {}, kept on {kept}", t.info("update"), t.info("app_updates"))
     });
 
+    t.say("   an upload not saved yet: the app updates, not the firmware (its restart would drop it)");
+    t.write("scratch.lua", "function loop() end\n");
+    t.e(&["put", &t.path("scratch.lua"), "--app", "scratch"]);
     // 02:41 now: the window opens at 03:00, and the last touch must be 30
     // minutes old.
+    let m = mark(t);
+    let started = until_start(t, m, 45);
+    let done = started && t.until(10.0, |t| since(t, m).contains("apps: install hello: ok"));
+    let back = done && t.until(10.0, |t| t.info("running") == "hello/main.lua");
+    let log = since(t, m);
+    let ok = back && in_order(&log, &["auto: night", "auto: start fw=- apps=1", "apps: install hello: ok"]);
+    let ok = ok && t.info("slot") == "ota_0" && has_app(t, "scratch");
+    t.check(ok, "the app update only, and the upload is still there", |t| {
+        format!(
+            "started {started}, done {done}, slot {}, running {}: {}",
+            t.info("slot"),
+            t.info("running"),
+            said(&log)
+        )
+    });
+
+    // A crash: the upload is gone, and it's 02:40 again, a new night.
+    publish(&market, "1.0.2", 102);
+    t.crash();
+    t.boot_with(&args);
+    let up = t.wifi_up();
+    t.advance(65_000);
+    let found = up && t.until(5.0, |t| t.info("update") == RELEASE && t.info("app_updates") == "1");
+    t.check(found && !has_app(t, "scratch"), "after a crash: the upload is gone, the updates known", |t| {
+        format!("update {}, app_updates {}", t.info("update"), t.info("app_updates"))
+    });
+    t.e(&["run", "hello"]);
     let m = mark(t);
     let started = until_start(t, m, 45);
     let rebooted = started && t.until(60.0, |t| since(t, m).contains("update: installed"));
@@ -92,7 +123,7 @@ pub fn run(t: &mut T) {
     let start = format!("auto: start fw={RELEASE} apps=1");
     let order = ["auto: night", start.as_str(), "apps: install hello: ok", "update: installed"];
     let ok = back && in_order(&log, &order) && !log.contains("off wake") && !log.contains("off after update");
-    let ok = ok && t.is("on") && flash(t, "hello/main.lua") == main_k(101).into_bytes();
+    let ok = ok && t.is("on") && flash(t, "hello/main.lua") == main_k(102).into_bytes();
     t.check(ok, "at night: the app update and the firmware, then the app again, on", |t| {
         format!(
             "started {started}, rebooted {rebooted}, slot {}, running {}: {}",
@@ -104,19 +135,19 @@ pub fn run(t: &mut T) {
 
     t.say("   app updates alone: the app starts again; once a night");
     rel.set_manifest(&manifest("v0.0.2", &bin_url(&rel, "v0.0.2"), &img, 2, 1)); // older than the build
-    publish(&market, "1.0.2", 102);
+    publish(&market, "1.0.3", 103);
     let m = mark(t);
     let started = until_start(t, m, 45);
     let done = started && t.until(10.0, |t| since(t, m).contains("apps: install hello: ok"));
     let back = done && t.until(10.0, |t| t.info("running") == "hello/main.lua");
     let log = since(t, m);
     let ok = back && in_order(&log, &["auto: night", "auto: start fw=- apps=1", "apps: install hello: ok"]);
-    let ok = ok && t.is("on") && t.info("slot") == "ota_1" && flash(t, "hello/main.lua") == main_k(102).into_bytes();
+    let ok = ok && t.is("on") && t.info("slot") == "ota_1" && flash(t, "hello/main.lua") == main_k(103).into_bytes();
     t.check(ok, "the app update, and the app runs again, no restart", |t| {
         format!("started {started}, done {done}, running {}: {}", t.info("running"), said(&log))
     });
 
-    publish(&market, "1.0.3", 103);
+    publish(&market, "1.0.4", 104);
     let m = mark(t);
     let again = until_start(t, m, 60);
     let known = t.info("app_updates") == "1";

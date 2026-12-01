@@ -20,13 +20,16 @@ pub fn publish(market: &FakeMarket, version: &str, n: u32) {
     market.add("hello", "Hello", version, 1, &[("app.json", json.as_bytes()), ("main.lua", main_v(n).as_bytes())], &[]);
 }
 
-/// Where the device's log is now; `since` reads it from there.
+/// Where the device's log is now, in bytes; `since` reads it from there (as
+/// bytes: a mark inside a character, or one made while a line was half
+/// written, still works).
 pub fn mark(t: &T) -> usize {
-    t.read("sim.err").len()
+    std::fs::read(t.work.join("sim.err")).map(|b| b.len()).unwrap_or(0)
 }
 
 pub fn since(t: &T, from: usize) -> String {
-    t.read("sim.err").get(from..).unwrap_or("").to_string()
+    let bytes = std::fs::read(t.work.join("sim.err")).unwrap_or_default();
+    String::from_utf8_lossy(&bytes[from.min(bytes.len())..]).into_owned()
 }
 
 /// The parts, one after the other, in `text`.
@@ -181,5 +184,26 @@ pub fn run(t: &mut T) {
     let (log, off) = unplug(t);
     let ok = on && in_order(&log, &order) && off && flash(t, "hello/main.lua") == main_v(103).into_bytes();
     t.check(ok, "the next off installs it", |_| format!("on {on}, off {off}: {}", said(&log)));
+
+    t.say("   USB plugged in while it installs keeps the device on, as a touch does");
+    publish(&market, "1.0.4", 104);
+    let on = plug_in(t);
+    t.advance(61_000);
+    market.hold("hello/main.lua");
+    let holds = |m: &FakeMarket| m.log.lines().iter().filter(|l| *l == "HOLD hello/main.lua").count();
+    let before = holds(&market);
+    let m = mark(t);
+    t.ctl(&["usb=0"]);
+    let held = t.until(10.0, |_| holds(&market) > before);
+    t.ctl(&["usb=1"]);
+    market.release("hello/main.lua");
+    let done = t.until(10.0, |t| since(t, m).contains("apps: install hello: ok"));
+    t.advance(3_000);
+    let log = since(t, m);
+    let ok = on && held && done && !log.contains("off wake") && t.info("screen") == "on";
+    let ok = ok && t.info("running") == "hello/main.lua" && flash(t, "hello/main.lua") == main_v(104).into_bytes();
+    t.check(ok, "installed, and the app runs again: Turn off after doesn't act on USB power", |t| {
+        format!("held {held}, done {done}, screen {}, running {}: {}", t.info("screen"), t.info("running"), said(&log))
+    });
     t.stop();
 }

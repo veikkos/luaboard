@@ -50,3 +50,6 @@ bool update_installing(void);
 /** Give up on update_install's download ("aborted"): the running firmware
  *  stays. */
 void update_install_abort(void);
+/** Whether `version` is a release pulled here that kept crashing and was
+ *  rolled back: Updates on auto doesn't install it again. */
+bool update_rolled_back(const char *version);

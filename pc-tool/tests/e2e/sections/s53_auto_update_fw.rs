@@ -24,7 +24,7 @@ const RELEASE: &str = "v9.0.0";
 /// On USB power, the firmware release and an app update known: then
 /// unplugged, the setting's off installs both and the boot after goes off.
 /// What the device said from the unplugging on, and whether it is off.
-fn unplug_fw(t: &mut T) -> (String, bool) {
+pub fn unplug_fw(t: &mut T) -> (String, bool) {
     t.advance(61_000);
     let m = mark(t);
     t.ctl(&["usb=0", "advance=1500"]);
@@ -47,7 +47,7 @@ fn interrupted(t: &mut T, meanwhile: &[&str], app: &str) -> (String, bool) {
 }
 
 /// Wi-Fi up after a boot, and the checks a minute later are over (both).
-fn checked(t: &mut T, update: &str) -> bool {
+pub fn checked(t: &mut T, update: &str) -> bool {
     t.wifi_up() && {
         t.advance(65_000);
         t.until(5.0, |t| t.info("update") == update)

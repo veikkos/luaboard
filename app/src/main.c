@@ -202,11 +202,12 @@ void app_main(void)
         menu_toast(msg);
     }
     /* What Updates on auto installed before the last off, once; over an
-       app that came back it isn't shown. */
+       app that came back, or after the firmware it installed was rolled
+       back, it isn't shown. */
     char done[64];
     size_t done_len = settings_take(NVS_KEY_AUTO_DONE, done, sizeof done - 1);
     done[done_len] = 0;
-    if (done_len && !script_running()) menu_toast(done);
+    if (done_len && !script_running() && strcmp(ota_state(), "rolledback")) menu_toast(done);
 
     for (;;) {
         hw_cpu_busy(true);              /* full speed for the work; 80 MHz while it waits (below) */

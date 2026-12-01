@@ -184,6 +184,7 @@ void ota_poll(void)
     if (s_watching && hw_millis() >= OTA_STABLE_MS) {  /* ran long enough: proven */
         s_watching = false;
         rec_set(NULL, NULL);
+        settings_store(NVS_KEY_UPD_TRYING, "", 0);     /* a pulled release isn't on trial any more (update.c) */
     }
 }
 
