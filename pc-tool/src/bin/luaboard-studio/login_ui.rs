@@ -13,7 +13,7 @@ pub(crate) struct LoginPrompt {
 
 #[derive(Default)]
 pub(crate) struct LoginJob {
-    pub(crate) cancel: AtomicBool,
+    pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) failed: Mutex<Option<String>>,
 }
 
@@ -40,18 +40,20 @@ impl Studio {
         let job = Arc::new(LoginJob::default());
         l.job = Some(job.clone());
         l.error = None;
-        let req = l.req.clone();
-        let tx = self.tx.clone();
-        let ctx = self.ctx.clone();
-        thread::spawn(move || {
-            match login::catch_redirect(&req, true, &job.cancel, Duration::from_secs(600)) {
+        let (id, tx, ctx, done) = (l.req.id, self.tx.clone(), self.ctx.clone(), job.clone());
+        let started = login::spawn(&l.req, true, job.cancel.clone(), move |r| {
+            match r {
                 Ok(q) => {
-                    let _ = tx.send(Cmd::BrowserAnswer(req.id, q));
+                    let _ = tx.send(Cmd::BrowserAnswer(id, q));
                 }
-                Err(e) => *job.failed.lock().unwrap() = Some(format!("{e:#}")),
+                Err(e) => *done.failed.lock().unwrap() = Some(format!("{e:#}")),
             }
             ctx.request_repaint();
         });
+        if let Err(e) = started {
+            l.job = None;
+            l.error = Some(format!("{e:#}"));
+        }
     }
 
     pub(crate) fn login_window(&mut self, ctx: &egui::Context) {

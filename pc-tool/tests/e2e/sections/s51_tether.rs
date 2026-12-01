@@ -8,8 +8,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::fakes::oauth::FakeOauth;
 use crate::fakes::{http, tls};
 use crate::harness::{free_port, E2E_TIME, T};
+use luaboard::login::Background;
 use luaboard::tether::{Frame, Relay};
 use luaboard::{kv_field, Device, Msg};
 
@@ -82,6 +84,7 @@ pub fn run(t: &mut T) {
     t.crash();
 
     through(t);
+    login_through(t);
 }
 
 /// Start `script` with the relay on.
@@ -287,6 +290,68 @@ function loop() end
     let ok = printed(&logs, "ended the computer's network went away") && had == 1 && relay.connections() == 0;
     t.check(ok, "and an open connection ends with a reason, at both ends", |_| {
         format!("{logs:?}, relay had {had}, has {}", relay.connections())
+    });
+    drop(dev);
+    t.crash();
+}
+
+/// A browser login asked for while the tether holds the link (as in
+/// `luaboard tether`): it waits in the background, the relay goes on
+/// meanwhile, and the answer goes to the device, which then finishes the
+/// login through the computer. The test is the browser.
+fn login_through(t: &mut T) {
+    t.say("   a browser login while the tether runs");
+    let web = FakeOauth::start(Vec::new(), None);
+    let (wp, log) = (web.port, web.log.clone());
+    let rp = free_port();
+    let main = format!(
+        r#"local oauth = require('oauth')
+login = oauth.new{{ name = 'acct', title = 'Account', client_id = 'test-client', scope = 'me',
+  authorize_url = 'http://127.0.0.1:{wp}/authorize', token_url = 'http://127.0.0.1:{wp}/api/token',
+  redirect = 'http://127.0.0.1:{rp}/callback' }}
+task(function() login:request{{ url = 'http://127.0.0.1:{wp}/api/me' }} end)
+function loop() end
+"#
+    );
+    t.wipe();
+    t.boot_with(&["--set", "wifi=0"]);
+    t.write("main.lua", &main);
+    t.e(&["put", &t.path("main.lua"), "--app", "tl"]);
+    let mut dev = t.dev();
+    let mut relay = Relay::new(true);
+    relay.now = || E2E_TIME;
+    let mut logins = Background::new(false);
+    let (mut asked, mut said) = (false, Vec::new());
+    let mut browse = |req: luaboard::login::Request| {
+        asked = true;
+        std::thread::spawn(move || http::browse(&req.url));
+    };
+    start(&mut dev, &mut relay, "tl");
+    if let Ok(Some(req)) = dev.browser_pending(&mut |_| {}) {
+        if let Ok(Some(req)) = logins.start(req) {
+            browse(req);
+        }
+    }
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && !log.has("API ok") {
+        for m in relay.pump(&mut dev, Duration::from_millis(2)).unwrap_or_default() {
+            if let Msg::Evt(e) = &m {
+                if let Ok(Some(req)) = logins.event(e) {
+                    browse(req);
+                }
+            }
+        }
+        let tun = &mut |m| {
+            if let Msg::Tun(f) = m {
+                relay.take(&f)
+            }
+        };
+        said.extend(logins.finish(&mut dev, tun).unwrap_or_default());
+    }
+    let ok =
+        asked && log.has("TOKEN code") && log.has("API ok") && said.iter().any(|l| l.contains("handed to the device"));
+    t.check(ok, "a login during the tether: answered in the background, finished through the computer", |_| {
+        format!("asked {asked}, said {said:?}, provider: {}", log.tail(4))
     });
     drop(dev);
     t.crash();

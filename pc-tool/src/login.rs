@@ -11,7 +11,11 @@ use anyhow::{anyhow, bail, Context, Result};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use crate::{Device, Msg};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
@@ -147,43 +151,161 @@ fn read_target(mut s: &TcpStream) -> Option<String> {
     it.next().map(String::from)
 }
 
-/// Run the login: listen on the redirect address, open the browser (unless
-/// `open` is false: the caller shows the URL), wait for the redirect and
-/// return its query string. Stops early when `cancel` is set.
-pub fn catch_redirect(req: &Request, open: bool, cancel: &AtomicBool, timeout: Duration) -> Result<String> {
+/// How long a login may take before it's given up.
+pub const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// The redirect's address, listened on: bound before the browser opens, so
+/// the redirect can't come before it's there (and a port in use is said at
+/// once).
+pub struct Redirect {
+    listener: TcpListener,
+    path: String,
+}
+
+pub fn listen(req: &Request) -> Result<Redirect> {
     let (host, port, path) = parse_redirect(&req.redirect)?;
     let listener = TcpListener::bind((host.as_str(), port)).with_context(|| {
         format!("can't listen on {host}:{port} for the login redirect (is another program using port {port}?)")
     })?;
     listener.set_nonblocking(true)?;
+    Ok(Redirect { listener, path })
+}
+
+impl Redirect {
+    /// Wait for the redirect and return its query string. Stops early when
+    /// `cancel` is set.
+    pub fn wait(self, cancel: &AtomicBool, timeout: Duration) -> Result<String> {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            if cancel.load(Ordering::Relaxed) {
+                bail!("login cancelled");
+            }
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    let Some(target) = read_target(&stream) else { continue };
+                    let (p, q) = target.split_once('?').unwrap_or((&target, ""));
+                    if p != self.path {
+                        respond(&stream, "404 Not Found", "Not the login page.");
+                        continue;
+                    }
+                    if q.split('&').any(|kv| kv.starts_with("error=")) {
+                        respond(&stream, "200 OK", "The login was not completed. You can close this tab.");
+                    } else {
+                        respond(&stream, "200 OK", "Logged in. The device takes it from here; you can close this tab.");
+                    }
+                    return Ok(q.to_string());
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(10)),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        bail!("no login within {} s", timeout.as_secs())
+    }
+}
+
+/// Run the login: listen on the redirect address, open the browser (unless
+/// `open` is false: the caller shows the URL), wait for the redirect and
+/// return its query string. Stops early when `cancel` is set.
+pub fn catch_redirect(req: &Request, open: bool, cancel: &AtomicBool, timeout: Duration) -> Result<String> {
+    let redirect = listen(req)?;
     if open {
         open_browser(&req.url)?;
     }
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if cancel.load(Ordering::Relaxed) {
-            bail!("login cancelled");
+    redirect.wait(cancel, timeout)
+}
+
+/// The same in the background, for a caller that has to go on meanwhile:
+/// listening and opening the browser fail here, the redirect's query string
+/// (or why there's none) goes to `done` from another thread.
+pub fn spawn(
+    req: &Request,
+    open: bool,
+    cancel: Arc<AtomicBool>,
+    done: impl FnOnce(Result<String>) + Send + 'static,
+) -> Result<()> {
+    let redirect = listen(req)?;
+    if open {
+        open_browser(&req.url)?;
+    }
+    std::thread::spawn(move || done(redirect.wait(&cancel, LOGIN_TIMEOUT)));
+    Ok(())
+}
+
+/// Logins asked for while something else holds the device's link (the
+/// tether): one at a time, each waited for in the background, its answer
+/// handed to the device from the loop that holds the link.
+pub struct Background {
+    open: bool,
+    current: Option<(u32, Arc<AtomicBool>)>,
+    tx: Sender<(u32, Result<String>)>,
+    rx: Receiver<(u32, Result<String>)>,
+}
+
+impl Background {
+    /// `open`: open the browser, else the caller shows the URL.
+    pub fn new(open: bool) -> Background {
+        let (tx, rx) = channel();
+        Background { open, current: None, tx, rx }
+    }
+
+    /// Start `req`, unless it's the one already running (asked again). A
+    /// new one replaces an earlier one. The request when it started, for
+    /// the caller to tell the user.
+    pub fn start(&mut self, req: Request) -> Result<Option<Request>> {
+        if self.current.as_ref().is_some_and(|(id, _)| *id == req.id) {
+            return Ok(None);
         }
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let Some(target) = read_target(&stream) else { continue };
-                let (p, q) = target.split_once('?').unwrap_or((&target, ""));
-                if p != path {
-                    respond(&stream, "404 Not Found", "Not the login page.");
-                    continue;
-                }
-                if q.split('&').any(|kv| kv.starts_with("error=")) {
-                    respond(&stream, "200 OK", "The login was not completed. You can close this tab.");
-                } else {
-                    respond(&stream, "200 OK", "Logged in. The device takes it from here; you can close this tab.");
-                }
-                return Ok(q.to_string());
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(10)),
-            Err(e) => return Err(e.into()),
+        self.stop();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, id) = (self.tx.clone(), req.id);
+        spawn(&req, self.open, cancel.clone(), move |r| {
+            let _ = tx.send((id, r));
+        })?;
+        self.current = Some((req.id, cancel));
+        Ok(Some(req))
+    }
+
+    /// A device event: a login asked for starts (see `start`); the end of
+    /// ours (answered elsewhere, the app gone) stops it.
+    pub fn event(&mut self, evt: &str) -> Result<Option<Request>> {
+        if let Some(req) = parse_event(evt) {
+            return self.start(req);
+        }
+        if done_event(evt).is_some_and(|id| self.current.as_ref().is_some_and(|(c, _)| *c == id)) {
+            self.stop();
+        }
+        Ok(None)
+    }
+
+    fn stop(&mut self) {
+        if let Some((_, cancel)) = self.current.take() {
+            cancel.store(true, Ordering::Relaxed);
         }
     }
-    bail!("no login within {} s", timeout.as_secs())
+
+    /// The logins done since: each answer handed to the device, a failed one
+    /// cancelled there. A line each for the user. `a` gets the device's
+    /// messages meanwhile (the tether's frames among them).
+    pub fn finish(&mut self, dev: &mut Device, a: &mut dyn FnMut(Msg)) -> Result<Vec<String>> {
+        let mut said = Vec::new();
+        while let Ok((id, r)) = self.rx.try_recv() {
+            if self.current.as_ref().is_none_or(|(c, _)| *c != id) {
+                continue; // (stopped meanwhile: the device has moved on)
+            }
+            self.current = None;
+            match r {
+                Ok(q) => {
+                    dev.browser_answer(id, &q, a)?;
+                    said.push("Login handed to the device.".to_string());
+                }
+                Err(e) => {
+                    let _ = dev.browser_cancel(id, a);
+                    said.push(format!("Login not completed: {e:#}"));
+                }
+            }
+        }
+        Ok(said)
+    }
 }
 
 #[cfg(test)]

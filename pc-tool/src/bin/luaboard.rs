@@ -237,12 +237,16 @@ enum Cmd {
         secs: Option<u64>,
     },
     /// Lend the device this computer's network over USB, for when it has no
-    /// Wi-Fi, and print its output (LOG/EVT) until Ctrl-C
+    /// Wi-Fi, and print its output (LOG/EVT) until Ctrl-C. A browser login an
+    /// app asks for meanwhile is done too (as `browser` does)
     Tether {
         /// Let the device's apps connect to this computer's own addresses
         /// (127.0.0.1, localhost), not only to other computers
         #[arg(long)]
         allow_local: bool,
+        /// For a login: print its address instead of opening the browser
+        #[arg(long)]
+        no_open: bool,
     },
     /// Send control lines to a simulator started with --control (the run
     /// target's is on): its --set keys, advance=MS to fast-forward its clock,
@@ -758,18 +762,39 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Cmd::Tether { allow_local } => {
+        Cmd::Tether { allow_local, no_open } => {
             if luaboard::wifi::parse_tcp_port(&port).is_some() {
                 bail!("the tether works only over USB (the device has Wi-Fi when it's reached over it)");
             }
             let mut dev = open()?;
             let mut relay = luaboard::tether::Relay::new(allow_local);
+            // A login asked for meanwhile: waited for in the background, as
+            // the device needs the tether to finish it.
+            let mut logins = luaboard::login::Background::new(!no_open);
+            let asked = |r: Result<Option<luaboard::login::Request>>| match r {
+                Ok(Some(req)) => login_prompt(&req, no_open),
+                Ok(None) => {}
+                Err(e) => eprintln!("login: {e:#}"),
+            };
+            if let Some(req) = dev.browser_pending(&mut print_async)? {
+                asked(logins.start(req));
+            }
             eprintln!("lending {port} this computer's network (Ctrl-C to quit)");
             loop {
                 // (a turn at once while bytes move, else every 30 ms)
                 let wait = Duration::from_millis(if relay.busy() { 2 } else { 30 });
                 for m in relay.pump(&mut dev, wait)? {
+                    if let Msg::Evt(e) = &m {
+                        asked(logins.event(e));
+                    }
                     print_async(m);
+                }
+                let mut tun = |m| match m {
+                    Msg::Tun(f) => relay.take(&f),
+                    m => print_async(m),
+                };
+                for line in logins.finish(&mut dev, &mut tun)? {
+                    println!("{line}");
                 }
             }
         }
@@ -778,6 +803,16 @@ fn main() -> Result<()> {
 }
 
 /// Handle a script's browser-login request from the terminal.
+/// Tell the user about a login an app asks for.
+fn login_prompt(req: &luaboard::login::Request, no_open: bool) {
+    println!("The app '{}' on the device asks you to log in to {} at {}", req.app, req.title, req.host());
+    if no_open {
+        println!("Open this in a browser on this computer:\n  {}", req.url);
+    } else {
+        println!("Opening the browser... (if it doesn't open: {})", req.url);
+    }
+}
+
 fn browser_login(dev: &mut Device, wait: u64, no_open: bool) -> Result<()> {
     use luaboard::login;
     let mut req = dev.browser_pending(&mut print_async)?;
@@ -793,14 +828,9 @@ fn browser_login(dev: &mut Device, wait: u64, no_open: bool) -> Result<()> {
         }
     }
     let Some(req) = req else { bail!("no script is asking for a login") };
-    println!("The app '{}' on the device asks you to log in to {} at {}", req.app, req.title, req.host());
-    if no_open {
-        println!("Open this in a browser on this computer:\n  {}", req.url);
-    } else {
-        println!("Opening the browser... (if it doesn't open: {})", req.url);
-    }
+    login_prompt(&req, no_open);
     let stop = std::sync::atomic::AtomicBool::new(false);
-    match login::catch_redirect(&req, !no_open, &stop, Duration::from_secs(600)) {
+    match login::catch_redirect(&req, !no_open, &stop, login::LOGIN_TIMEOUT) {
         Ok(q) => {
             dev.browser_answer(req.id, &q, &mut print_async)?;
             println!("Login handed to the device.");
