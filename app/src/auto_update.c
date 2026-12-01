@@ -51,7 +51,7 @@ static struct {
 
 static int s_pick = -1;                 /* this board's minute after 03:00, 0..119 */
 static int s_tried_night = -1;          /* the local day (year * 400 + day of year) it last tried */
-static uint32_t s_looked;               /* hw_millis() the night was last looked at */
+static uint32_t s_next_look;            /* hw_millis() the night is next looked at */
 
 static void failed(const char *what, const char *why)
 {
@@ -59,13 +59,14 @@ static void failed(const char *what, const char *why)
     if (!s.why[0]) snprintf(s.why, sizeof s.why, "%s: %s", what, why);
 }
 
-/* An app uploaded and not saved yet (it is gone after a restart). */
+/* An upload not saved yet, a new app or an installed one's edit (gone after
+   a restart). */
 static bool unsaved_uploads(void)
 {
     static vfs_app_t apps[VFS_MAX_APPS];
     int n = vfs_apps(apps, VFS_MAX_APPS);
     for (int i = 0; i < n; i++)
-        if (apps[i].state == VFS_RAM) return true;
+        if (apps[i].state == VFS_RAM || apps[i].state == VFS_MODIFIED) return true;
     return false;
 }
 
@@ -143,14 +144,15 @@ static void fw_step(void)
 {
     const update_manifest_t *u = fw_allowed(s.night);
     if (!u) { finish(); return; }
+    char ver[sizeof u->version], err[80];
+    snprintf(ver, sizeof ver, "%s", u->version);
+    s.fw = true;
+    if (!update_install(err, sizeof err)) { fw_failed(err); return; }
     power_note_resume(s.app);
     if (!s.night && !s.woken) settings_store(NVS_KEY_AUTO_OFF, "\1", 1);
-    note_done(u->version);
-    ESP_LOGI(TAG, "done fw=%s apps=%d/%d: the firmware's reboot is next", u->version, s.ok, s.n);
-    proto_eventf("auto-update done fw=%s apps=%d/%d", u->version, s.ok, s.n);
-    char err[80];
-    s.fw = true;
-    if (!update_install(err, sizeof err)) fw_failed(err);
+    note_done(ver);
+    ESP_LOGI(TAG, "done fw=%s apps=%d/%d: the firmware's reboot is next", ver, s.ok, s.n);
+    proto_eventf("auto-update done fw=%s apps=%d/%d", ver, s.ok, s.n);
 }
 
 /* How far it is, on the screen while it's on (dark, nothing is drawn). The
@@ -253,16 +255,21 @@ static int night_pick(void)
 static void night_poll(void)
 {
     uint32_t now = hw_millis();
-    if (now - s_looked < 1000) return;
-    s_looked = now;
+    if ((int32_t)(now - s_next_look) < 0) return;
+    s_next_look = now + 1000;
     if (settings_update_mode() != UPDATES_AUTO || !clock_valid()) return;
+    /* A board that turns itself off installs before that (power.c). */
+    if (!hw_usb_powered() && settings_turn_off() > 0) return;
     struct tm tm;
     clock_local(clock_now(), &tm, NULL);
     int night = tm.tm_year * 400 + tm.tm_yday;
     if (night == s_tried_night || !auto_rules_night(tm.tm_hour * 60 + tm.tm_min, night_pick())) return;
     if (now - sleep_idle_since() < AUTO_NIGHT_IDLE_MS || sleep_stay_awake_left(now)) return;
     if (ota_active() || app_install_busy() || power_acting_off() || power_off_pending()) return;
-    if (skip_now(true)) return;             /* (nothing yet, or no network: it may come later tonight) */
+    if (skip_now(true)) {               /* (nothing yet, or no network: it may come later tonight) */
+        s_next_look = now + 60000;      /* (each look reads every app's app.json: once a minute) */
+        return;
+    }
     s_tried_night = night;
     char app[VFS_APP_NAME_MAX] = "", cur[96] = "";
     if (script_running()) {
@@ -284,6 +291,9 @@ void auto_update_poll(void)
         char off;
         settings_take(NVS_KEY_AUTO_OFF, &off, 1);
     }
+    /* The firmware is written and checked, the reboot comes in a moment:
+       nothing to give up on any more. */
+    if (s.fw && !update_downloading() && ota_active()) return;
     if (hw_millis() - s.started > AUTO_UPDATE_MAX_MS) {
         if (s.installing) app_install_abort();
         if (s.fw) { update_install_abort(); fw_failed("took too long"); return; }

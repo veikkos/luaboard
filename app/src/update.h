@@ -53,3 +53,6 @@ void update_install_abort(void);
 /** Whether `version` is a release pulled here that kept crashing and was
  *  rolled back: Updates on auto doesn't install it again. */
 bool update_rolled_back(const char *version);
+/** update_install's download is under way (after it, until the reboot,
+ *  update_installing() alone holds). */
+bool update_downloading(void);

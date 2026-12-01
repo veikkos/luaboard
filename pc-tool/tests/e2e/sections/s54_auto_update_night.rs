@@ -8,7 +8,6 @@
 use std::fs;
 
 use super::market::{self, app_json, flash};
-use super::ota::has_app;
 use super::s52_auto_update::{in_order, mark, said, since, updates_row};
 use super::update::bin_url;
 use crate::fakes::marketplace::FakeMarket;
@@ -83,9 +82,16 @@ pub fn run(t: &mut T) {
         format!("updates {mode}, update {}, app_updates {}, kept on {kept}", t.info("update"), t.info("app_updates"))
     });
 
-    t.say("   an upload not saved yet: the app updates, not the firmware (its restart would drop it)");
-    t.write("scratch.lua", "function loop() end\n");
-    t.e(&["put", &t.path("scratch.lua"), "--app", "scratch"]);
+    t.say("   an edit not saved yet: the app updates, not the firmware (its restart would drop it)");
+    // An installed app (not from the marketplace) with an upload in RAM
+    // only: modified.
+    t.write("scratch/main.lua", "function loop() end\n");
+    t.e(&["install", &t.path("scratch")]);
+    t.write("edit.lua", "-- not saved\n");
+    t.e(&["put", &t.path("edit.lua"), "--app", "scratch"]);
+    let modified =
+        |t: &T| t.e(&["apps"]).lines().any(|l| l.starts_with("scratch") && l.contains("newer uploads in RAM"));
+    t.check(modified(t), "scratch has an unsaved edit", |t| t.e(&["apps"]));
     // 02:41 now: the window opens at 03:00, and the last touch must be 30
     // minutes old.
     let m = mark(t);
@@ -94,8 +100,8 @@ pub fn run(t: &mut T) {
     let back = done && t.until(10.0, |t| t.info("running") == "hello/main.lua");
     let log = since(t, m);
     let ok = back && in_order(&log, &["auto: night", "auto: start fw=- apps=1", "apps: install hello: ok"]);
-    let ok = ok && t.info("slot") == "ota_0" && has_app(t, "scratch");
-    t.check(ok, "the app update only, and the upload is still there", |t| {
+    let ok = ok && t.info("slot") == "ota_0" && modified(t);
+    t.check(ok, "the app update only, and the edit is still there", |t| {
         format!(
             "started {started}, done {done}, slot {}, running {}: {}",
             t.info("slot"),
@@ -104,14 +110,14 @@ pub fn run(t: &mut T) {
         )
     });
 
-    // A crash: the upload is gone, and it's 02:40 again, a new night.
+    // A crash: the edit is gone, and it's 02:40 again, a new night.
     publish(&market, "1.0.2", 102);
     t.crash();
     t.boot_with(&args);
     let up = t.wifi_up();
     t.advance(65_000);
     let found = up && t.until(5.0, |t| t.info("update") == RELEASE && t.info("app_updates") == "1");
-    t.check(found && !has_app(t, "scratch"), "after a crash: the upload is gone, the updates known", |t| {
+    t.check(found && !modified(t), "after a crash: the edit is gone, the updates known", |t| {
         format!("update {}, app_updates {}", t.info("update"), t.info("app_updates"))
     });
     t.e(&["run", "hello"]);

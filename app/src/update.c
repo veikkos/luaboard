@@ -320,6 +320,8 @@ bool update_breaks_apps(const update_manifest_t *u)
 
 bool update_installing(void) { return s_dl || ota_active(); }
 
+bool update_downloading(void) { return s_dl != NULL; }
+
 void update_install_abort(void)
 {
     if (s_dl) install_over("aborted", NULL);

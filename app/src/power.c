@@ -171,6 +171,7 @@ static void off_dropped(void)
     s_req.pending = false;
     s_off.stopped = s_off.tried = false;
     buttons_reset();                 /* the touch that woke it isn't for the app or the menu */
+    settings_store(NVS_KEY_AUTO_DONE, "", 0);   /* someone saw it install: no toast at some later boot */
     char err[200];
     if (!s_off.cur[0]) menu_show();
     else if (script_run(s_off.cur, err, sizeof err)) proto_eventf("started %s", script_current());

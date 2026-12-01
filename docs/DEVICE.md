@@ -145,9 +145,9 @@ minute between 03:00 and 05:00 it picks at boot, when nobody has touched it
 for half an hour and no computer keeps it awake (`luaboard awake`). It needs
 the time (from the network, the clock chip or the computer). The app running
 is stopped for it, even one that keeps the device on, and starts again
-afterwards; new firmware restarts the device into it, but not while an app
-uploaded from a computer isn't saved yet (the restart would drop it). A
-failure waits for the next night.
+afterwards; new firmware restarts the device into it, but not while an
+upload or an edit from a computer isn't saved yet (the restart would drop
+it). A failure waits for the next night.
 
 ## Apps from the marketplace
 
