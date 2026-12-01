@@ -36,7 +36,9 @@ brightness and volume (bars to tap or drag), sleep after (1 to 60 minutes
 without a touch, default never), turn off after (the same, on battery,
 default never), sleep now, autostart app, check for updates (on by
 default), check now (looks for firmware and app updates right away and says
-what it found) and time sync.
+what it found) and time sync. From a computer, `luaboard volume 0` turns the sound
+off and `luaboard brightness 40` sets the brightness (alone, each shows the
+setting).
 
 ## The microSD card
 

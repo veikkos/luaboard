@@ -606,6 +606,15 @@ impl Device {
         self.command(&cmd, a).map(|r| r.0)
     }
 
+    /// VOLUME or BRIGHTNESS: show the setting (None) or set it.
+    pub fn setting(&mut self, name: &str, value: Option<&str>, a: &mut dyn FnMut(Msg)) -> Result<String> {
+        let cmd = match value {
+            Some(v) => format!("{name} {v}"),
+            None => name.to_string(),
+        };
+        self.command(&cmd, a).map(|r| r.0)
+    }
+
     pub fn apps(&mut self, a: &mut dyn FnMut(Msg)) -> Result<Vec<AppInfo>> {
         let (_, lines) = self.command("APPS", a)?;
         lines

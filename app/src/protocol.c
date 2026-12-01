@@ -9,6 +9,7 @@
 
 #include "app_config.h"
 #include "app_update.h"
+#include "lua_api.h"
 #include "menu.h"
 #include "appdata.h"
 #include "crash.h"
@@ -417,6 +418,41 @@ static void cmd_awake(char *args)
     }
     if (awake_minutes()) reply_ok("AWAKE %u", awake_minutes());
     else reply_ok("AWAKE off");
+}
+
+/* VOLUME [<0..100>], BRIGHTNESS [<min..100>]: show or set the setting, as
+   its bar in Settings does (stored; 0 volume is off). A new brightness shows
+   at once unless the running app set its own (disp.brightness): then when
+   it ends. */
+static bool setting_arg(char *args, int min, int *out)
+{
+    char *a = next_word(&args), *end;
+    if (!*a) return true;
+    long v = strtol(a, &end, 10);
+    if (*end || *next_word(&args) || v < min || v > 100) return false;
+    *out = (int)v;
+    return true;
+}
+
+static void cmd_volume(char *args)
+{
+    int v = -1;
+    if (!setting_arg(args, 0, &v)) { reply_err("usage: VOLUME [<0..100>]"); return; }
+    if (v >= 0 && settings_set_volume(v) != ESP_OK) { reply_err("storing the setting failed"); return; }
+    if (v >= 0) menu_settings_changed();
+    reply_ok("VOLUME %d", settings_volume());
+}
+
+static void cmd_brightness(char *args)
+{
+    int v = -1;
+    if (!setting_arg(args, BRIGHTNESS_MIN, &v)) { reply_err("usage: BRIGHTNESS [<%d..100>]", BRIGHTNESS_MIN); return; }
+    if (v >= 0) {
+        if (settings_set_brightness(v) != ESP_OK) { reply_err("storing the setting failed"); return; }
+        if (!lua_api_own_brightness()) hw_backlight(v);
+        menu_settings_changed();
+    }
+    reply_ok("BRIGHTNESS %d", settings_brightness());
 }
 
 /* The app on the screen (running, or stopped on its error screen) if it's
@@ -842,6 +878,8 @@ static const struct {
     { "TOUCH", cmd_touch, false },
     { "KEY", cmd_key, false },
     { "AWAKE", cmd_awake, false },
+    { "VOLUME", cmd_volume, false },
+    { "BRIGHTNESS", cmd_brightness, false },
     { "RM", cmd_rm, false },
     { "RUN", cmd_run, false },
     { "STOP", cmd_stop, false },

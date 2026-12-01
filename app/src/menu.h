@@ -14,5 +14,7 @@ void menu_show(void);
 void menu_toast(const char *msg);
 /** Call from the main loop: buttons, redraws, leaving apps. */
 void menu_tick(void);
+/** A setting changed from a computer: an open Settings screen shows it. */
+void menu_settings_changed(void);
 /** The menu is installing apps from the marketplace (App updates, Marketplace). */
 bool menu_installing(void);

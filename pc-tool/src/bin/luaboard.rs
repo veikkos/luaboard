@@ -160,6 +160,16 @@ enum Cmd {
         #[arg(value_name = "MINUTES | off")]
         minutes: Option<String>,
     },
+    /// Show or set the speaker's volume, the Volume setting (0..100, 0: off)
+    Volume {
+        #[arg(value_name = "0..100")]
+        percent: Option<String>,
+    },
+    /// Show or set the screen's brightness, the Brightness setting (10..100)
+    Brightness {
+        #[arg(value_name = "10..100")]
+        percent: Option<String>,
+    },
     /// Show the device's clock (set from the network once Wi-Fi is up)
     Time {
         /// Ask the time server now (it's also refreshed every 6 h by itself)
@@ -682,6 +692,14 @@ fn main() -> Result<()> {
         Cmd::Autorun { app } => {
             let mut dev = open()?;
             println!("{}", dev.autorun(app.as_deref(), a)?);
+        }
+        Cmd::Volume { percent } => {
+            let mut dev = open()?;
+            println!("{}", dev.setting("VOLUME", percent.as_deref(), a)?);
+        }
+        Cmd::Brightness { percent } => {
+            let mut dev = open()?;
+            println!("{}", dev.setting("BRIGHTNESS", percent.as_deref(), a)?);
         }
         Cmd::Awake { minutes } => {
             let mut dev = open()?;

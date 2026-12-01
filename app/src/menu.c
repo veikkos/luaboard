@@ -91,6 +91,7 @@ static int s_sel, s_top;               /* home: selected row, first visible row 
 static int s_ssel, s_stop;             /* settings: selected row, first visible row */
 static bool s_editing;                 /* settings: changing a bar (brightness, volume) with the buttons */
 static bool s_dragging;                /* settings: ... or with a finger along the bar */
+static bool s_settings_changed;        /* from a computer: redraw an open Settings */
 static int s_edit_val;                 /* ... the value meanwhile */
 static int s_pick[VFS_MAX_APPS + 2];   /* autostart picker: -1 off, app indexes, PICK_BACK */
 static int s_npick, s_psel, s_ptop;
@@ -2008,9 +2009,17 @@ static void redraw_row(int i)
     list_redraw_row(&l, i);
 }
 
+void menu_settings_changed(void) { s_settings_changed = true; }
+
 void menu_tick(void)
 {
     btn_sys_t sys = buttons_poll();
+
+    /* A bar being edited keeps its value on the screen until it's saved. */
+    if (s_settings_changed && !(s_view == V_SETTINGS && (s_editing || s_dragging))) {
+        s_settings_changed = false;
+        if (s_view == V_SETTINGS) redraw();
+    }
 
     if (screen_error_active()) s_view = V_APP;              /* e.g. a RUN over USB that failed */
     if (script_running()) {                                   /* the app has the screen and the events */

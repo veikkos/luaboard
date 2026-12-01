@@ -509,6 +509,43 @@ pub fn run(t: &mut T) {
     let ok = !at_home(t, "settings_swipe_3.ppm");
     t.check(ok, "a swipe to the right along a bar slides it and stays in Settings", |_| "swipe on a bar".into());
     settings_back(t);
+    // luaboard volume and brightness: the two settings from a computer, shown
+    // at once on a Settings screen that is open.
+    let vol = t.eval("sound.volume()");
+    let shown = t.e(&["volume"]);
+    let set = t.e(&["volume", "0"]);
+    let ok = shown.contains(&format!("VOLUME {vol}")) && set.contains("VOLUME 0") && t.eval("sound.volume()") == "0";
+    t.check(ok, "luaboard volume shows and sets the Volume setting", |_| format!("volume: {shown} / {set}"));
+    let bad = t.e(&["volume", "101"]);
+    t.check(bad.contains("usage"), "luaboard volume refuses more than 100", |_| format!("volume 101: {bad}"));
+    t.e(&["volume", &vol]);
+    t.tap_at(60, SETTINGS);
+    let lit =
+        |t: &T| t.eval(&format!("local c = disp.get(250, {}) return (c >> 16) < 120 and (c & 255) > 200", row(0)));
+    let set = t.e(&["brightness", "100"]);
+    let full = lit(t) == "true" && t.eval("disp.brightness()") == "100";
+    t.e(&["brightness", "30"]);
+    let low = lit(t) == "false" && t.eval("disp.brightness()") == "30";
+    t.check(
+        set.contains("BRIGHTNESS 100") && full && low,
+        "luaboard brightness sets it, and the open Settings shows it",
+        |_| format!("brightness: {set}, at 100 lit {full}, at 30 not {low}"),
+    );
+    let bad = t.e(&["brightness", "5"]);
+    t.check(bad.contains("usage"), "luaboard brightness refuses less than the menu's lowest", |_| {
+        format!("brightness 5: {bad}")
+    });
+    settings_back(t);
+    // An app that set its own brightness keeps it; the setting is there after it.
+    t.write("lit.lua", "disp.brightness(70)\nfunction loop() end\n");
+    t.e(&["put", &t.path("lit.lua"), "--app", "lit", "--run", "lit.lua"]);
+    t.e(&["brightness", "40"]);
+    let during = t.eval("disp.brightness()");
+    t.e(&["stop"]);
+    let after = t.eval("disp.brightness()");
+    t.check(during == "70" && after == "40", "an app's own brightness stays until it ends", |_| {
+        format!("in the app {during}, after it {after}")
+    });
     t.tap_at(60, SETTINGS); // brightness back to 60 (for the reboot check)
     t.tap_at(220, row(0));
     settings_back(t);

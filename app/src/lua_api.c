@@ -226,6 +226,8 @@ static int disp_brightness(lua_State *L)
     return 1;
 }
 
+bool lua_api_own_brightness(void) { return s_level >= 0; }
+
 /* disp.keep_awake([on]) -> on. While on, the Sleep after setting doesn't
    turn the screen off (the user still can). Off again when the script ends. */
 static int disp_keep_awake(lua_State *L)
