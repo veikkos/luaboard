@@ -211,6 +211,44 @@ pub fn failing(t: &T, mode: &str, dest: &Path) {
     }
 }
 
+/// A copy of the simulator whose image says it is version `ver` (the tag
+/// mock_ota.c reads; `ver` no longer than the build's), signed again on macOS. A
+/// build's own version is its `git describe`, a bare commit where there are
+/// no tags (as in CI): no version a release is newer than. Tests that boot
+/// such a copy, and serve copies of it, compare the same everywhere.
+pub fn with_version(t: &T, ver: &str, dest: &Path) {
+    const START: &[u8] = b"esp32-sim-image project=";
+    let mut d = fs::read(&t.sim_bin).unwrap();
+    let mut i = 0;
+    let mut n = 0;
+    while let Some(at) = d[i..].windows(START.len()).position(|w| w == START).map(|p| p + i) {
+        let end = at + d[at..].iter().position(|&b| b == 0).unwrap();
+        let tag = String::from_utf8_lossy(&d[at..end]).into_owned();
+        let (head, rest) = tag.split_once(" ver=").unwrap();
+        let tail = &rest[rest.find(" board=").unwrap()..];
+        // No longer than the tag it replaces (a commit's describe is 7
+        // characters at least): only its own bytes change, padded with NULs.
+        let new = format!("{head} ver={ver}{tail}");
+        assert!(new.len() <= end - at, "the image tag would grow: {new}");
+        let mut bytes = new.into_bytes();
+        bytes.resize(end - at, 0);
+        d[at..end].copy_from_slice(&bytes);
+        i = end;
+        n += 1;
+    }
+    assert!(n > 0, "no image tag in {}", t.sim_bin.display());
+    fs::write(dest, d).unwrap();
+    copy_mode(&t.sim_bin, dest);
+    if cfg!(target_os = "macos") {
+        let _ = Command::new("codesign")
+            .args(["-f", "-s", "-"])
+            .arg(dest)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 /// cp: the file and its permissions (executable).
 pub fn cp(from: &Path, to: &Path) {
     fs::copy(from, to).unwrap();

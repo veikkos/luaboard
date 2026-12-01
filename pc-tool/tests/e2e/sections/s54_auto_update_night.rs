@@ -8,12 +8,13 @@
 use std::fs;
 
 use super::market::{self, app_json, flash};
+use super::ota::with_version;
 use super::s52_auto_update::{in_order, mark, said, since, updates_row};
 use super::update::bin_url;
 use crate::fakes::marketplace::FakeMarket;
 use crate::fakes::releases::{manifest, FakeReleases, MANIFEST, UPDATE_BIN};
 use crate::fakes::tls;
-use crate::harness::{E2E_TIME, T};
+use crate::harness::{E2E_TIME, EXE, T};
 
 const FROM: &str = "v0.0.1";
 const RELEASE: &str = "v9.0.0";
@@ -50,6 +51,11 @@ pub fn run(t: &mut T) {
     let rel = FakeReleases::start(&cert);
     let ca = t.write("ca.pem", &cert.pem);
     t.sim_env = vec![("SIM_CA_FILE".into(), ca)];
+    // The simulator says it is FROM, here and in every image served (a
+    // build's own version may be no version: ota::with_version).
+    let base = t.work.join(format!("from-sim{EXE}"));
+    with_version(t, FROM, &base);
+    t.sim_bin = base;
     let img = fs::read(&t.sim_bin).unwrap();
     rel.set_file(UPDATE_BIN, img.clone());
     rel.set_manifest(&manifest(RELEASE, &bin_url(&rel, RELEASE), &img, 2, 1));
@@ -140,7 +146,7 @@ pub fn run(t: &mut T) {
     });
 
     t.say("   app updates alone: the app starts again; once a night");
-    rel.set_manifest(&manifest("v0.0.2", &bin_url(&rel, "v0.0.2"), &img, 2, 1)); // older than the build
+    rel.set_manifest(&manifest(FROM, &bin_url(&rel, FROM), &img, 2, 1)); // the version it runs: nothing newer
     publish(&market, "1.0.3", 103);
     let m = mark(t);
     let started = until_start(t, m, 45);

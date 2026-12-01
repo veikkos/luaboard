@@ -6,7 +6,7 @@
 use std::fs;
 
 use super::market::{self, app_json};
-use super::ota::failing;
+use super::ota::{failing, with_version};
 use super::s52_auto_update::{main_v, mark, said, since, unplug, updates_row};
 use super::s53_auto_update_fw::checked;
 use super::update::bin_url;
@@ -26,6 +26,11 @@ pub fn run(t: &mut T) {
     let rel = FakeReleases::start(&cert);
     let ca = t.write("ca.pem", &cert.pem);
     t.sim_env = vec![("SIM_CA_FILE".into(), ca)];
+    // The simulator says it is FROM, here and in every image served (a
+    // build's own version may be no version: ota::with_version).
+    let base = t.work.join(format!("from-sim{EXE}"));
+    with_version(t, FROM, &base);
+    t.sim_bin = base;
     let img = fs::read(&t.sim_bin).unwrap();
     rel.set_file(UPDATE_BIN, img.clone());
     rel.set_manifest(&manifest(RELEASE, &bin_url(&rel, RELEASE), &img, 2, 1));

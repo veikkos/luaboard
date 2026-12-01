@@ -8,12 +8,13 @@
 use std::fs;
 
 use super::market::{self, app_json, checks};
+use super::ota::with_version;
 use super::s52_auto_update::{in_order, main_v, mark, plug_in, publish, said, since, unplug, updates_row};
 use super::update::bin_url;
 use crate::fakes::marketplace::FakeMarket;
 use crate::fakes::releases::{manifest, FakeReleases, MANIFEST, UPDATE_BIN};
 use crate::fakes::tls;
-use crate::harness::{ui, T};
+use crate::harness::{ui, EXE, T};
 
 /// The version the device runs at first. The update is a copy of the
 /// simulator, which runs its own build's version from then on: older than
@@ -61,6 +62,11 @@ pub fn run(t: &mut T) {
     let rel = FakeReleases::start(&cert);
     let ca = t.write("ca.pem", &cert.pem);
     t.sim_env = vec![("SIM_CA_FILE".into(), ca)];
+    // The simulator says it is FROM, here and in every image served (a
+    // build's own version may be no version: ota::with_version).
+    let base = t.work.join(format!("from-sim{EXE}"));
+    with_version(t, FROM, &base);
+    t.sim_bin = base;
     let img = fs::read(&t.sim_bin).unwrap();
     rel.set_file(UPDATE_BIN, img.clone());
     let good = manifest(RELEASE, &bin_url(&rel, RELEASE), &img, 2, 1);
@@ -97,9 +103,9 @@ pub fn run(t: &mut T) {
         format!("off {off}: {}", said(&log))
     });
     let on = plug_in(t);
-    let ok = on && t.info("slot") == "ota_1" && t.info("running") == "hello/main.lua";
+    let ok = on && t.info("slot") == "ota_1" && t.info("running") == "hello/main.lua" && t.info("ver") == FROM;
     t.check(ok, "turned on: the new firmware, and the app comes back", |t| {
-        format!("on {on}, slot {}, running {}", t.info("slot"), t.info("running"))
+        format!("on {on}, slot {}, running {}, ver {}", t.info("slot"), t.info("running"), t.info("ver"))
     });
 
     t.say("   USB at the reboot, a touch meanwhile: an ordinary boot");
