@@ -46,7 +46,16 @@ esp_err_t settings_set_autostart(const char *app);
 const char *settings_timezone(void);
 esp_err_t settings_set_timezone(const char *tz);
 
-/** Look for new firmware releases (update.c); on unless turned off. Call
- *  update_setting_changed() after changing it. */
+/** Updates: off (no checks), check (look for new firmware releases and app
+ *  updates, update.c and app_update.c, and offer them), auto (check, and
+ *  install them before Turn off after turns the device off,
+ *  auto_update.c). Check unless set otherwise. Call
+ *  update_setting_changed() and app_update_setting_changed() after
+ *  changing it. */
+typedef enum { UPDATES_OFF = 0, UPDATES_CHECK = 1, UPDATES_AUTO = 2 } update_mode_t;
+update_mode_t settings_update_mode(void);
+esp_err_t settings_set_update_mode(update_mode_t m);
+/** "off", "check" or "auto" (the menu, INFO). */
+const char *settings_update_mode_name(void);
+/** The checks run: Updates is check or auto. */
 bool settings_update_check(void);
-esp_err_t settings_set_update_check(bool on);

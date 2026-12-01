@@ -12,7 +12,7 @@ static int s_turn_off;                   /* minutes without a touch, 0 never */
 static int s_volume = SOUND_DEFAULT_VOLUME;
 static char s_autostart[VFS_APP_NAME_MAX];
 static char s_tz[TZ_MAX] = TZ_DEFAULT;
-static bool s_update_check = true;
+static update_mode_t s_update_mode = UPDATES_CHECK;
 
 size_t settings_load(const char *key, void *out, size_t cap)
 {
@@ -51,7 +51,7 @@ void settings_init(void)
     if (settings_load(NVS_KEY_SCREEN_OFF, &m, sizeof m) == sizeof m) s_screen_off = m;
     if (settings_load(NVS_KEY_TURN_OFF, &m, sizeof m) == sizeof m) s_turn_off = m;
     if (settings_load(NVS_KEY_VOLUME, &b, 1) == 1 && b <= 100) s_volume = b;
-    if (settings_load(NVS_KEY_UPDATE_CHECK, &b, 1) == 1) s_update_check = b != 0;
+    if (settings_load(NVS_KEY_UPDATE_CHECK, &b, 1) == 1) s_update_mode = b <= UPDATES_AUTO ? (update_mode_t)b : UPDATES_CHECK;
     char name[VFS_APP_NAME_MAX];
     size_t n = settings_load(NVS_KEY_AUTOSTART, name, sizeof name - 1);
     name[n] = 0;
@@ -116,11 +116,19 @@ esp_err_t settings_set_autostart(const char *app)
     return settings_store(NVS_KEY_AUTOSTART, s_autostart, strlen(s_autostart));
 }
 
-bool settings_update_check(void) { return s_update_check; }
+update_mode_t settings_update_mode(void) { return s_update_mode; }
 
-esp_err_t settings_set_update_check(bool on)
+bool settings_update_check(void) { return s_update_mode != UPDATES_OFF; }
+
+const char *settings_update_mode_name(void)
 {
-    s_update_check = on;
-    uint8_t b = on;
+    static const char *const names[] = { [UPDATES_OFF] = "off", [UPDATES_CHECK] = "check", [UPDATES_AUTO] = "auto" };
+    return names[s_update_mode];
+}
+
+esp_err_t settings_set_update_mode(update_mode_t m)
+{
+    s_update_mode = m;
+    uint8_t b = (uint8_t)m;
     return settings_store(NVS_KEY_UPDATE_CHECK, &b, 1);
 }

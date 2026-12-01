@@ -1,7 +1,7 @@
 /*
  * Apps from the marketplace (luaboard-marketplace): its index.json is
  * fetched on the update check's schedule (a minute after Wi-Fi first comes
- * up, then daily, with the "check for updates" setting on) and kept in
+ * up, then daily, with Updates on check or auto) and kept in
  * PSRAM. Installed apps whose name is in it and whose app.json version is
  * older than the newest version this firmware runs have an update. The
  * menu offers those, and every app of the index under "Marketplace".
@@ -20,7 +20,7 @@
 void app_update_init(void);
 /** In the main loop: start a check when one is due, move one along. */
 void app_update_poll(void);
-/** The "check for updates" setting changed. */
+/** The Updates setting changed. */
 void app_update_setting_changed(void);
 /** The user opened "Marketplace": check now if no index is known yet or the
  *  last check is over an hour old (Wi-Fi permitting, whatever the setting). */

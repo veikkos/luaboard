@@ -143,7 +143,7 @@
 #define NVS_KEY_SCREEN_OFF   "scrnoff"            /* minutes without a touch before the screen goes off, 0 never */
 #define NVS_KEY_TURN_OFF     "turnoff"            /* minutes asleep before the device turns itself off, 0 never */
 #define NVS_KEY_VOLUME       "volume"             /* speaker volume %, 0 off */
-#define NVS_KEY_UPDATE_CHECK "upd_check"          /* look for new releases: 1 (default) or 0 */
+#define NVS_KEY_UPDATE_CHECK "upd_check"          /* Updates: 0 off, 1 check (default), 2 auto */
 #define NVS_KEY_WIFI_SSID    "wifi_ssid"
 #define NVS_KEY_WIFI_PASS    "wifi_pass"
 #define NVS_KEY_BOOT_FAILS   "bootfails"

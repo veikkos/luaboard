@@ -38,6 +38,6 @@ bool update_manual(void);
  *  up, then checked and booted (ota.c). False, and why in err, if it can't
  *  start; a download that fails later puts the menu back with why. */
 bool update_install(char *err, size_t cap);
-/** After settings_set_update_check: off drops a check in flight and the
+/** After settings_set_update_mode: off drops a check in flight and the
  *  release known; on checks a minute later (with Wi-Fi up). */
 void update_setting_changed(void);

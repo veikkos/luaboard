@@ -34,8 +34,8 @@ key goes home, and that hold never reaches the app.
 App options cover autostart, clearing data and uninstalling. Settings has
 brightness and volume (bars to tap or drag), sleep after (1 to 60 minutes
 without a touch, default never), turn off after (the same, on battery,
-default never), sleep now, autostart app, check for updates (on by
-default), check now (looks for firmware and app updates right away and says
+default never), sleep now, autostart app, updates (off, check or auto;
+check by default), check now (looks for firmware and app updates right away and says
 what it found) and time sync. From a computer, `luaboard volume 0` turns the sound
 off and `luaboard brightness 40` sets the brightness (alone, each shows the
 setting).
@@ -83,15 +83,15 @@ of the app.
 
 ## Firmware updates
 
-With Wi-Fi joined and Check for updates on, the device looks for a newer
+With Wi-Fi joined and Updates on check or auto, the device looks for a newer
 release on GitHub about a minute after it connects, and then once a day. It
-only reads a small file: nothing is installed unless you tap Install. A check
+only reads a small file: on check, nothing is installed unless you tap Install. A check
 that fails (no network, GitHub unreachable) is silent and tried again in ten
 minutes, then in an hour, then daily. Settings > Check now looks right away.
 
 When a newer release is known, an accent-colored row "Update available" shows
 in the home menu above Settings. Its screen tells the version. Turning
-Check for updates off removes the row and stops the checks. Only newer
+Updates off removes the row and stops the checks. Only newer
 releases are offered, never a downgrade or a prerelease.
 
 Tapping the row opens a screen with the version, the size, the release's one

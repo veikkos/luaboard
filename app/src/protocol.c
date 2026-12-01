@@ -195,13 +195,14 @@ static void cmd_info(char *args)
     hw_mem_stats(&mem_free, &mem_low);
     char awake[12] = "-";
     if (awake_minutes()) snprintf(awake, sizeof awake, "%u", awake_minutes());
-    reply_ok("fw=%s ver=%s board=%s model=%s lua=%s api=%d apps=%d flash=%zu/%zu ram=%zu/%d heap=%zu/%zu running=%s autorun=%s ip=%s auth=%s time=%s target=%s slot=%s ota=%s screen=%s reset=%s update=%s app_updates=%d mem=%zu/%zu awake=%s",
+    reply_ok("fw=%s ver=%s board=%s model=%s lua=%s api=%d apps=%d flash=%zu/%zu ram=%zu/%d heap=%zu/%zu running=%s autorun=%s ip=%s auth=%s time=%s target=%s slot=%s ota=%s screen=%s reset=%s update=%s app_updates=%d mem=%zu/%zu awake=%s updates=%s",
              FW_NAME, fw_version(), BOARD_NAME, hw_model(), LUA_VERSION_MAJOR "." LUA_VERSION_MINOR "." LUA_VERSION_RELEASE,
              APP_LUA_API, napps, fused, ftotal, ram, VFS_RAM_CAPACITY, used, limit,
              script_running() ? script_current() : "-", autostart[0] ? autostart : "-", net_ip(),
              auth_paired() ? "key" : "none", now, CONFIG_IDF_TARGET, ota_slot(), ota_state(),
              hw_screen_is_off() ? "off" : "on", hw_reset_reason(),
-             upd ? upd->version : update_manual() ? "manual" : "-", app_update_count(), mem_free, mem_low, awake);
+             upd ? upd->version : update_manual() ? "manual" : "-", app_update_count(), mem_free, mem_low, awake,
+             settings_update_mode_name());
 }
 
 static void ls_line(const char *path, size_t size, uint32_t crc, void *ctx)

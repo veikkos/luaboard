@@ -627,7 +627,7 @@ static void settings_text(int i, int y, bool sel)
     int w = gfx_width();
     static const char *labels[S_COUNT] = {
         [S_BRIGHTNESS] = "Brightness", [S_SCREEN_OFF] = "Sleep after", [S_VOLUME] = "Volume",
-        [S_TURN_OFF] = "Turn off after", [S_SLEEP] = "Sleep now", [S_AUTOSTART] = "Autostart app", [S_UPDATES] = "Check for updates", [S_CHECK] = "Check now",
+        [S_TURN_OFF] = "Turn off after", [S_SLEEP] = "Sleep now", [S_AUTOSTART] = "Autostart app", [S_UPDATES] = "Updates", [S_CHECK] = "Check now",
         [S_TIME] = "Time", [S_VERSION] = "Version",
         [S_STORAGE] = "Storage", [S_WIFI] = "Wi-Fi", [S_BACK] = "Back",
     };
@@ -646,7 +646,7 @@ static void settings_text(int i, int y, bool sel)
         break;
     }
     case S_AUTOSTART: autostart_label(autostart_index(), v, sizeof v); break;
-    case S_UPDATES: snprintf(v, sizeof v, "%s", settings_update_check() ? "on" : "off"); break;
+    case S_UPDATES: snprintf(v, sizeof v, "%s", settings_update_mode_name()); break;
     case S_CHECK: snprintf(v, sizeof v, "%s", s_checking ? "checking..." : ""); break;
     case S_TIME:
         if (s_sync_until) { snprintf(v, sizeof v, "asking..."); c = C_WARN; }
@@ -1834,8 +1834,8 @@ static void settings_event(act_t ev, const btn_event_t *e)
             draw_settings();
             break;
         }
-        if (s_ssel == S_UPDATES) {                    /* off forgets the release, on checks a minute later */
-            settings_set_update_check(!settings_update_check());
+        if (s_ssel == S_UPDATES) {                    /* off -> check -> auto -> off: off forgets the release, check checks a minute later */
+            settings_set_update_mode((update_mode_t)((settings_update_mode() + 1) % 3));
             update_setting_changed();
             app_update_setting_changed();
             draw_settings();

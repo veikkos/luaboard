@@ -1,6 +1,6 @@
 //! The update in the home menu: a row "Update available" above Settings
 //! once a check found a newer release, its confirm screen (with the apps the
-//! new firmware won't run), and Settings > Check for updates.
+//! new firmware won't run), and Settings > Updates (off, check, auto).
 
 use super::ota::{info, Raw};
 use super::update::{bin_url, boot, next_check, releases, wifi_up};
@@ -62,10 +62,15 @@ fn settings_row(t: &mut T, i: i32) {
     }
 }
 
-/// Settings > Check for updates (its seventh row), then home again (hold B).
-fn toggle_setting(t: &mut T) {
+/// Settings > Updates (its seventh row) tapped `taps` times (off -> check
+/// -> auto -> off), then home again (hold B). What INFO says it is now.
+fn updates_row(t: &mut T, taps: usize) -> String {
     settings_row(t, 6);
+    for _ in 1..taps {
+        t.tap_at(60, ui::row(6));
+    }
     t.press_for("B", 1000);
+    info(t, "updates")
 }
 
 pub fn run(t: &mut T) {
@@ -81,6 +86,8 @@ pub fn run(t: &mut T) {
         t.write(&format!("{name}/app.json"), format!("{{ \"title\": \"{title}\" }}"));
         t.e(&["install", &t.path(name)]);
     }
+    let mode = info(t, "updates");
+    t.check(mode == "check", "Updates is check on a wiped device", |_| format!("updates: {mode}"));
     t.e(&["wifi", "set", "Home Net", "pw"]);
     let up = wifi_up(t);
 
@@ -115,15 +122,23 @@ pub fn run(t: &mut T) {
     raw.finish();
     t.check(ok, "holding B leaves the confirm screen", |_| format!("no menu event (offer: {offer})"));
 
-    toggle_setting(t);
+    let mode = updates_row(t, 1);
     let ver = info(t, "update");
     let offer = tap_row(t);
-    let ok = ver == "-" && offer.is_empty() && info(t, "running") == "-";
-    t.check(ok, "turning the setting off hides the row", |t| {
-        format!("update: {ver}, offer: {offer}, running: {}", info(t, "running"))
+    let ok = mode == "auto" && ver == "v1.1.0" && offer.starts_with("update offer ver=v1.1.0");
+    t.check(ok, "Updates: check -> auto, and the row stays", |_| format!("updates: {mode}, update: {ver}, offer: {offer}"));
+    t.press_for("B", 1000);
+
+    let mode = updates_row(t, 1);
+    let ver = info(t, "update");
+    let offer = tap_row(t);
+    let ok = mode == "off" && ver == "-" && offer.is_empty() && info(t, "running") == "-";
+    t.check(ok, "Updates: auto -> off hides the row", |t| {
+        format!("updates: {mode}, update: {ver}, offer: {offer}, running: {}", info(t, "running"))
     });
 
-    toggle_setting(t);
+    let mode = updates_row(t, 1);
+    t.check(mode == "check", "Updates: off -> check", |_| format!("updates: {mode}"));
     t.advance(30_000);
     let early = info(t, "update");
     t.advance(35_000);
