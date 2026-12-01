@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.4.0 (not released yet)
+## 1.4.0
 
-Updates can install themselves. A computer can restart the board and set its volume and brightness.
+Updates can install themselves, and a computer can restart the board.
 
 - Settings > Updates is off, check (as Check for updates on was, and still the default) or auto.
 - On auto, the board installs app and firmware updates before Turn off after turns it off, or at night (03:00 to 05:00) when it stays on, such as on USB power.
