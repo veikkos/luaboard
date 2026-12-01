@@ -6,6 +6,8 @@ Updates can install themselves.
 
 - Settings > Updates is off, check or auto. On auto, the board installs app and firmware updates before Turn off after turns it off, or at night when it stays on.
 - `luaboard restart` restarts the board.
+- `luaboard volume` and `luaboard brightness` show or set the two settings from a computer.
+- `luaboard tether` also does a browser login an app asks for meanwhile, as `luaboard browser` does.
 
 ## 1.3.0
 
