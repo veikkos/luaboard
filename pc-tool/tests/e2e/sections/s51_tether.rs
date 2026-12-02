@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::fakes::oauth::FakeOauth;
 use crate::fakes::{http, tls};
-use crate::harness::{free_port, E2E_TIME, T};
+use crate::harness::{free_port, ui, E2E_TIME, T};
 use luaboard::login::Background;
 use luaboard::tether::{Frame, Relay};
 use luaboard::{kv_field, Device, Msg};
@@ -19,6 +19,15 @@ pub fn run(t: &mut T) {
     t.say("== USB tether");
     t.wipe();
     t.boot_with(&["--set", "wifi=0", "--set", "rtc=lost"]); // no clock at all
+
+    // The header's Wi-Fi icon (at its right margin: no battery icon here)
+    // with the tether's badge: its up arrow, in the accent colour, where a
+    // failing network's cross goes. No Wi-Fi, no tether: no icon at all.
+    let badge = |t: &T| {
+        let (r, _, b) = t.shot("badge.ppm").rgb((ui::W - ui::PAD - 17 + 7 + 5) as usize, 17);
+        r < 120 && b > 200
+    };
+    let before = badge(t);
     let mut dev = t.dev();
     let mut evts = Vec::new();
     let usb_time = E2E_TIME + 1000;
@@ -43,6 +52,10 @@ pub fn run(t: &mut T) {
     let _ = dev.ping(&mut |_| {});
     t.advance(3000);
     let still = on(&mut dev); // (6 s after TUN ON, 3 s after the PING)
+    let during = badge(t); // (the header redraws every 5 s)
+    t.check(!before && during, "the Wi-Fi icon shows the tether with a badge", |_| {
+        format!("badge before/during the tether: {before}/{during}")
+    });
     t.advance(5100);
     let ended = on(&mut dev);
     let ok = again == Some(false) && still == Some(false) && ended == Some(true);

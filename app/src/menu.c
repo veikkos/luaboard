@@ -21,6 +21,7 @@
 #include "script.h"
 #include "settings.h"
 #include "text.h"
+#include "tun.h"
 #include "sleep.h"
 #include "update.h"
 #include "vfs.h"
@@ -182,9 +183,11 @@ static void fit(char *out, size_t cap, const char *s, int maxw, int scale)
 #define ICON_MID (HEAD_H / 2)                  /* the icons' (and texts') vertical middle in the header */
 
 /* Wi-Fi as phones show it: a dot and three arcs, lit by signal strength
-   (bars 0..3; the unlit ones dim). bars < 0: it can't join the network:
-   all dim, with a small red cross. Returns its width. */
-static int draw_wifi_icon(int x, int bars)
+   (bars 0..3; the unlit ones dim). bars < 0: not joined: all dim, with a
+   small red cross if it can't join the network. With the USB tether up, a
+   badge (an up and a down arrow) where the cross goes, never the cross:
+   the device is online anyway. Returns its width. */
+static int draw_wifi_icon(int x, int bars, bool failing, bool tether)
 {
     const int cx = x + 7, by = ICON_MID + 5;   /* the dot, bottom middle */
     for (int dy = 0; dy <= 11; dy++) {
@@ -200,7 +203,17 @@ static int draw_wifi_icon(int x, int bars)
             gfx_pixel(cx + dx, by - dy, level <= bars ? C_TEXT : gfx_rgb(60, 72, 90));
         }
     }
-    if (bars < 0) {                            /* the cross, at the fan's lower right */
+    if (tether) {                              /* the badge, cut into the fan's lower right */
+        gfx_fill_rect(cx + 3, by - 6, 7, 8, C_HEAD);
+        for (int i = 0; i < 6; i++) {
+            gfx_pixel(cx + 5, by - 5 + i, C_ACCENT);          /* up */
+            gfx_pixel(cx + 8, by - 5 + i, C_ACCENT);          /* down */
+        }
+        gfx_pixel(cx + 4, by - 4, C_ACCENT);
+        gfx_pixel(cx + 6, by - 4, C_ACCENT);
+        gfx_pixel(cx + 7, by - 1, C_ACCENT);
+        gfx_pixel(cx + 9, by - 1, C_ACCENT);
+    } else if (failing) {                      /* the cross, at the fan's lower right */
         const gfx_color_t red = gfx_rgb(235, 80, 70);
         for (int i = 0; i < 5; i++) {
             gfx_pixel(cx + 4 + i, by - 4 + i, red);
@@ -245,12 +258,15 @@ static void draw_header(void)
     int batt = hw_battery_percent();
     const char *wifi = net_state();
     int bars = -9;                             /* -9: no icon (Wi-Fi off) */
+    bool failing = false, tether = tun_up();
     if (!strcmp(wifi, "connected")) {
         int rssi = net_rssi();
         bars = rssi >= -60 ? 3 : rssi >= -70 ? 2 : rssi >= -80 ? 1 : 0;
     } else if (!strcmp(wifi, "connecting")) {
-        bars = net_wifi_failing() ? -1 : 0;    /* a try failed: the cross; else joining: the dot */
+        failing = net_wifi_failing();          /* a try failed: the cross; else joining: the dot */
+        bars = failing ? -1 : 0;
     }
+    if (tether && bars == -9) bars = -1;       /* Wi-Fi off: the dim fan, for the badge */
     char hm[8] = "", pct[16] = "";
     if (clock_valid()) {
         struct tm tm;
@@ -271,7 +287,7 @@ static void draw_header(void)
     }
     if (bars > -9) {
         x -= 17;
-        draw_wifi_icon(x, bars);
+        draw_wifi_icon(x, bars, failing, tether);
         x -= gap;
     }
     if (*hm) {
