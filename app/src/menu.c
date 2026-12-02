@@ -124,6 +124,7 @@ static int s_asel, s_atop;             /* app updates: selected row, first shown
 static char s_queue[VFS_MAX_APPS][VFS_APP_NAME_MAX];
 static int s_qn, s_qi, s_qok, s_qfail;
 static bool s_updating;
+static bool s_new_app;                 /* ... one app from the Marketplace, not installed before */
 static int s_shown_pct = -1;           /* ... what the progress screen shows */
 static int s_shown_i = -1;
 /* Apps whose update failed since the App updates screen was opened, and why. */
@@ -1069,7 +1070,7 @@ static void appupd_progress(void)
     const apps_entry_t *e = ix ? apps_index_find(ix, s_queue[s_qi]) : NULL;
     char line[80];
     snprintf(line, sizeof line, "%s: %s", shown_as(e ? e->title : "", s_queue[s_qi]), app_install_file());
-    screen_progress(s_qn > 1 ? "Updating apps" : "Updating", line, pct, "Keep the power on.");
+    screen_progress(s_qn > 1 ? "Updating apps" : s_new_app ? "Installing" : "Updating", line, pct, "Keep the power on.");
 }
 
 /* Start the next app in the queue; when none is left, say how it went. */
@@ -1105,6 +1106,10 @@ static void appupd_next(void)
 }
 
 bool menu_installing(void) { return s_updating; }
+
+/* The screen is an app's, the firmware update's or the app installs'
+   progress: the menu's rows aren't on it. */
+static bool screen_taken(void) { return script_running() || ota_active() || s_updating; }
 
 /* Settings > Check now is over: what it found, as a toast (and in the log). */
 static void check_answer(void)
@@ -1147,6 +1152,7 @@ static void appupd_start(int r)
     }
     if (!s_qn) return;
     s_after = V_APPUPD;
+    s_new_app = false;
     s_updating = true;
     appupd_next();
 }
@@ -1432,6 +1438,7 @@ static void store_app_event(act_t ev, const btn_event_t *e)
         s_nfailed = 0;
         snprintf(s_queue[0], sizeof s_queue[0], "%s", a->name);
         s_after = V_STORE_APP;
+        s_new_app = !strcmp(store_action(a), "Install");
         s_updating = true;
         appupd_next();
         break;
@@ -2077,16 +2084,16 @@ void menu_tick(void)
         menu_act(M_BACK, NULL);
     }
     btn_event_t e;
-    /* An app opened, or an update started (Install): the rest isn't the menu's. */
-    while (!script_running() && !ota_active() && buttons_next(&e)) {
+    /* An app opened, or an update or an app's install started: the rest isn't the menu's. */
+    while (!screen_taken() && buttons_next(&e)) {
         act_t ev = action(&e);
         bool button = e.kind == BTN_PRESS || e.kind == BTN_LONG || e.kind == BTN_REPEAT;
         if (ev != M_NONE && focus_input(button)) menu_act(ev, &e);
     }
 
     /* The row under a finger shows pressed: repaint the rows that changed
-       (whatever the events drew had the old one). Not over the update's screen. */
-    if (script_running() || s_view == V_APP || ota_active()) { s_press = -1; return; }
+       (whatever the events drew had the old one). Not over another's screen. */
+    if (screen_taken() || s_view == V_APP) { s_press = -1; return; }
     int px, py, press = -1;
     if (buttons_pressing(&px, &py)) press = row_under(px, py);
     int old = s_press_view == s_view ? s_press : -1;
