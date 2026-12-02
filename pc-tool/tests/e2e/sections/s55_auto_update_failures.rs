@@ -71,9 +71,11 @@ pub fn run(t: &mut T) {
     t.until(5.0, |t| t.info("update") == RELEASE);
     t.advance(61_000);
     let m = mark(t);
+    rel.pause(UPDATE_BIN, 100_000); // the touch comes while it downloads, not after it failed
     t.ctl(&["usb=0", "advance=1500"]);
     let started = t.until(10.0, |t| since(t, m).contains("auto: start fw="));
     t.tap_at(160, 120);
+    rel.resume();
     let failed = started && t.until(30.0, |t| since(t, m).contains("auto: failed"));
     let back = failed && t.until(10.0, |t| t.info("running") == "hello/main.lua") && t.is("on");
     t.check(back, "the firmware fails: the device stays on, in the app", |t| {
