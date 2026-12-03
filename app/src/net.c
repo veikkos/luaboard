@@ -446,6 +446,8 @@ bool net_wifi_failing(void) { return s_state == NET_CONNECTING && s_retries > 0;
 
 bool net_wifi_joining(void) { return s_state == NET_CONNECTING && s_retries == 0; }
 
+bool net_wifi_connecting(void) { return s_state == NET_CONNECTING; }
+
 int net_rssi(void)
 {
     wifi_ap_record_t ap;

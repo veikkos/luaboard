@@ -146,7 +146,10 @@ function sock:wait_connected(timeout_ms)
     local st, err = self:status()
     if st == 'connected' then return true end
     if st == 'closed' then return nil, 'cannot connect to ' .. self:peer() .. ': ' .. (err or 'failed') end
-    if sys.millis() >= deadline then self:close(); return nil, 'cannot connect to ' .. self:peer() .. ': timeout' end
+    if sys.millis() >= deadline then
+      self:close()
+      return nil, 'cannot connect to ' .. self:peer() .. ': ' .. (net.online() and 'timeout' or 'no network')
+    end
     if current then yield() else return nil, 'wait_connected() needs task()' end
   end
 end

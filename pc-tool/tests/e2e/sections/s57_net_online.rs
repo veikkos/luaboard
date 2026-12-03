@@ -2,6 +2,8 @@
 //! changes (net.on) and waiting for it in a task (net.wait_online): over
 //! Wi-Fi, the USB tether, both and neither.
 
+use std::net::TcpListener;
+
 use crate::harness::{E2E_TIME, T};
 
 /// Records each event with what net.online() said inside its handler.
@@ -99,14 +101,41 @@ pub fn run(t: &mut T) {
     let v = t.eval("return R.w");
     t.check(v == "nil timeout", "wait_online times out", |_| format!("got: {v}"));
 
-    t.eval("W()");
+    // An app's connection opened while Wi-Fi rejoins waits for it.
+    let server = TcpListener::bind("127.0.0.1:0").unwrap(); // (never accepts: the backlog does)
+    let port = server.local_addr().unwrap().port();
+    t.eval(&format!(
+        "function C(ms, opts) R.c = nil S = net.connect('127.0.0.1', {port}, opts) \
+         task(function() local ok, err = S:wait_connected(ms) R.c = tostring(ok) .. ' ' .. tostring(err) end) end"
+    ));
+    t.eval("C(500)");
+    t.advance(1000);
+    let v = t.eval("return R.c");
+    t.check(v.ends_with(": no network"), "a connection waiting for Wi-Fi runs out of time as no network", |_| {
+        format!("got: {v}")
+    });
+
+    t.eval("W() C(30000)");
     t.advance(500);
+    let waiting = t.eval("return S:status()");
     t.ctl(&["wifi=1", "advance=16000"]); // (past Wi-Fi's back-off between tries)
     let ok = t.until_sim(2.0, |t| t.eval("return R.w") == "true wifi");
     let v = events(t);
     t.check(ok && v.ends_with("online:wifi(true wifi)"), "wait_online wakes when the AP is back", |t| {
         format!("R.w {}, events {v}", t.eval("return R.w"))
     });
+    let c = t.eval("return R.c");
+    t.check(
+        waiting == "connecting" && c == "true nil",
+        "a connection opened while Wi-Fi rejoins waits and connects",
+        |_| format!("while away: {waiting}, then: {c}"),
+    );
+
+    t.eval("C(300, { tls = true })"); // (connected, but the TLS handshake gets no answer)
+    t.advance(1000);
+    let v = t.eval("return R.c");
+    t.check(v.ends_with(": timeout"), "online and unanswered still says timeout", |_| format!("got: {v}"));
+    drop(server);
 
     // A script with only a net handler keeps running, and gets nothing from
     // the last script's handlers.

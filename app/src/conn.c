@@ -130,8 +130,13 @@ static void start_connect(conn_t *c, struct in_addr addr)
     c->state = rc == 0 ? (c->tls ? CONN_HANDSHAKE : CONN_OPEN) : CONN_CONNECTING;
 }
 
-/* Wi-Fi is on its way up and there's no other way out: a connection waits. */
-static bool waiting_for_wifi(void) { return net_wifi_joining() && !tun_up(); }
+/* Wi-Fi is on its way up and there's no other way out: a connection waits.
+   An app's waits through any rejoin (up to its own timeout); the firmware's
+   own only for the first join, and fail at once after a loss. */
+static bool waiting_for_wifi(const conn_t *c)
+{
+    return !tun_up() && (c->app ? net_wifi_connecting() : net_wifi_joining());
+}
 
 /* The way out: the tether's connection, or the name's lookup (the connect
    follows it in conn_step), or the connect itself for an address. NULL, or
@@ -170,7 +175,7 @@ const char *conn_open(conn_t *c, const char *host, uint16_t port, bool tls, cons
                                : "out of memory";
         if (e) { conn_close(c); return e; }
     }
-    if (waiting_for_wifi()) {
+    if (waiting_for_wifi(c)) {
         c->state = CONN_WAITING;               /* (conn_step goes on from here) */
         return NULL;
     }
@@ -215,7 +220,7 @@ static bool connected(conn_t *c)
 void conn_step(conn_t *c)
 {
     if (c->state == CONN_WAITING) {
-        if (waiting_for_wifi()) return;
+        if (waiting_for_wifi(c)) return;
         const char *why = begin(c);
         if (why) {
             snprintf(c->errmsg, sizeof c->errmsg, "%s", why);

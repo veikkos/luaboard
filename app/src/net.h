@@ -28,6 +28,8 @@ bool net_wifi_failing(void);
 /** Joining, and no try has failed: it should be up in a moment (after a
  *  start, where an app runs before the network is there). */
 bool net_wifi_joining(void);
+/** Joining or rejoining: a network is set up and not joined (yet). */
+bool net_wifi_connecting(void);
 /** Drop every Wi-Fi client, telling a logged-in one why (pairing changed). */
 void net_drop_clients(const char *why);
 /** "1.2.3.4" when connected, "-" otherwise. */
