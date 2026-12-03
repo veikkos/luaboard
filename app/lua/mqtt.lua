@@ -175,6 +175,7 @@ function Client:_open()
   local ok
   ok, err = s:wait_connected(o.timeout)
   if not ok then return nil, err end
+  if self.closing then s:close() return nil, 'closed' end   -- close() while it waited
 
   local flags = (o.clean == false) and 0 or 0x02
   local tail = str(self.client_id)
@@ -195,6 +196,7 @@ function Client:_open()
   if not kind or kind ~= CONNACK or #ack < 2 then s:close() return nil, 'no CONNACK from broker' end
   local rc = ack:byte(2)
   if rc ~= 0 then s:close() return nil, 'broker refused: ' .. (CONNACK_ERRORS[rc] or rc) end
+  if self.closing then s:close() return nil, 'closed' end   -- close() while it waited
 
   self.sock, self.reader = s, r
   self.via = select(2, net.online())
@@ -287,8 +289,10 @@ function Client:_read_loop(gen)
 end
 
 -- Keepalive pings, dead-connection detection, reconnecting with back-off.
--- Going offline, or losing the link it connected over (Wi-Fi gone, the
--- tether left), drops the connection at once; while Wi-Fi is on its way
+-- Going offline, or losing the Wi-Fi it connected over, drops the
+-- connection at once (one over the tether stays when Wi-Fi joins, as the
+-- tether keeps its connections; when the tether ends it closes them itself,
+-- which the reader notices); while Wi-Fi is on its way
 -- back it waits for the network instead of backing off (with no network set
 -- up at all it tries as before: the simulator's connections then still go
 -- out, as net.connect's do). `first`: the first connection is
@@ -298,7 +302,7 @@ function Client:_supervise(first)
   local try_now = first
   while not self.closing do
     local _, via = net.online()
-    if self.connected and via ~= self.via then
+    if self.connected and self.via == 'wifi' and via ~= 'wifi' then
       self:_lost('network lost')
       try_now = true
     elseif self.connected then

@@ -3,7 +3,7 @@
 //! a way out; and for an app on Lua API 3 the client keeps itself connected
 //! from the first connection, so the app writes no retry code.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -101,10 +101,40 @@ pub fn run(t: &mut T) {
         format!("refused: {refused}, CONNECTs: {n}")
     });
 
+    // close() while the first connection is still being made: nothing comes of it.
+    let (entered, release) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+    let (entered2, release2) = (entered.clone(), release.clone());
+    let gate = move |_: &str, _: &str, _: &str| {
+        entered2.fetch_add(1, Ordering::SeqCst);
+        let end = Instant::now() + Duration::from_secs(5);
+        while !release2.load(Ordering::SeqCst) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        0
+    };
+    let held = Broker::start(mqtt::Opts { auth: Some(Arc::new(gate)), ..Default::default() });
+    t.eval(&format!(
+        "G = mqtt.connect('mqtt://127.0.0.1:{}', {{ client_id = 'gate', timeout = 60000, \
+         on_connect = function() R.gate = 'connected' end }})",
+        held.port
+    ));
+    t.until_net(3.0, |_| entered.load(Ordering::SeqCst) == 1); // (its CONNACK held back)
+    t.eval("G:close()");
+    release.store(true, Ordering::SeqCst);
+    let closed = t.until_net(3.0, |_| held.log.has("CLOSE gate"));
+    t.advance(1000);
+    let v = t.eval("return tostring(G.connected) .. ' ' .. tostring(R.gate)");
+    t.check(closed && v == "false nil", "close() during the first connection: it doesn't connect after all", |_| {
+        format!("connection closed: {closed}, connected/on_connect: {v}")
+    });
+
     // Wi-Fi lost with the tether on: it drops and reconnects through the computer.
     let mut dev = t.dev();
     let mut relay = Relay::new(true); // (the broker is on this computer)
     relay.now = || E2E_TIME;
+    // TUN ON at every pump: the device's clock runs ahead of ours here, and
+    // the relay's every 2 s of ours would let the tether end (5 s of its).
+    relay.keep_every = Duration::ZERO;
     let _ = relay.pump(&mut dev, Duration::ZERO); // (the tether on)
     t.ctl(&["wifi=0"]);
     for _ in 0..12 {
@@ -116,13 +146,25 @@ pub fn run(t: &mut T) {
         let _ = relay.pump(&mut dev, Duration::from_millis(2));
     }
     let n = connects(&b, "m3");
+    // Wi-Fi back while connected over the tether: that connection is fine, kept.
+    t.ctl(&["wifi=1"]);
+    for _ in 0..20 {
+        t.advance(1000);
+        let _ = relay.pump(&mut dev, Duration::from_millis(2));
+    }
+    let kept = connects(&b, "m3");
     let _ = relay.stop(&mut dev);
     drop(dev);
-    let closes = t.eval("return table.concat(R.closes, ',')"); // (then the relay's stop ends it)
+    let closes = t.eval("return table.concat(R.closes, ',')"); // (the relay's stop then ends it, a moment later)
     t.check(
-        n == 3 && closes.starts_with("network lost,network lost,"),
+        n == 3 && closes.starts_with("network lost,network lost"),
         "Wi-Fi lost with the tether on: reconnects over the tether",
         |_| format!("connects {n}, closes: {closes}"),
+    );
+    t.check(
+        kept == 3 && closes.matches("network lost").count() == 2,
+        "Wi-Fi joining keeps a connection over the tether",
+        |_| format!("connects {kept}, closes: {closes}"),
     );
     t.stop();
 }
