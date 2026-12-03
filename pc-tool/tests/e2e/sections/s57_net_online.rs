@@ -25,13 +25,18 @@ fn events(t: &T) -> String {
     t.eval("return table.concat(R.ev, ',')")
 }
 
-/// The AP away, and the device's time for Wi-Fi to notice, while the
-/// computer keeps the tether on (it ends after 5 s without a line).
-fn ap_away_keeping_tether(t: &mut T) {
-    t.ctl(&["wifi=0"]);
-    for _ in 0..4 {
-        t.advance(2000);
+/// The AP away or back (`wifi=0` / `wifi=1`), and the device's time for
+/// Wi-Fi to notice, 1 s at a time while the computer keeps the tether on (it
+/// ends after 5 s of the device's time without a line). Done once
+/// net.online() says `via`, or after 20 s.
+fn ap_keeping_tether(t: &mut T, ctl: &str, via: &str) {
+    t.ctl(&[ctl]);
+    for _ in 0..20 {
+        t.advance(1000);
         let _ = t.dev().ping(&mut |_| {});
+        if t.eval("return tostring(select(2, net.online()))") == via {
+            break;
+        }
     }
 }
 
@@ -67,7 +72,7 @@ pub fn run(t: &mut T) {
     t.advance(200);
     let v = events(t);
     t.check(v.is_empty(), "the tether while on Wi-Fi: no event", |_| format!("events: {v}"));
-    ap_away_keeping_tether(t);
+    ap_keeping_tether(t, "wifi=0", "tether");
     let v = events(t);
     t.check(v == "online:tether(true tether)", "Wi-Fi lost with the tether on: online(tether), not offline", |_| {
         format!("events: {v}")
@@ -76,8 +81,7 @@ pub fn run(t: &mut T) {
     t.advance(100);
     let _ = t.dev().tun_on(E2E_TIME + 2000, &mut |_| {});
     t.advance(100);
-    t.ctl(&["wifi=1"]);
-    t.wifi_up(); // (its polling keeps the tether on)
+    ap_keeping_tether(t, "wifi=1", "wifi");
     let _ = t.dev().tun_off(&mut |_| {});
     t.advance(100);
     let v = events(t);
