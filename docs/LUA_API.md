@@ -14,7 +14,7 @@ are the firmware's own, not part of the API: they can change in any release.
 
 ## API version
 
-This is version 2 of the Lua API. An app says which version it was written
+This is version 3 of the Lua API. An app says which version it was written
 for with `lua_api` in its `app.json` (no `lua_api` means 1):
 
 ```json
@@ -34,6 +34,7 @@ app that fits comes.
 |---|---|
 | 1 | 1.0.0: everything below that isn't listed under a later version. |
 | 2 | 1.1.0: UDP: `net.udp` and its sockets. `cert_name` for TLS in `net.connect`, `http.request` and `mqtt.connect`. WebSocket: the `ws` library. `crypto.sha1`. |
+| 3 | 1.5.0: whether the device is online: `net.online`, `net.on` and `net.wait_online`. `mqtt.connect` keeps trying from the first connection. |
 
 ## Errors
 
@@ -656,7 +657,10 @@ checked on the device, and `net.listen` takes none. The waiting helpers need a `
 
 | Function | Description |
 |---|---|
-| `net.wifi()` -> `state, [ip]` | The device's Wi-Fi: `"off"` (no network set up), `"connecting"` (joining, or rejoining after losing it) or `"connected"`, with the IP address. In the simulator, the simulated access point's state. |
+| `net.online()` -> `true, via` or `false` | (version 3) Whether the device can reach the network, and how: `via` is `"wifi"` or `"tether"` (Wi-Fi when both are up). A link being up, not a promise the internet answers (a Wi-Fi network's login page counts as online). |
+| `net.on(event, fn)` | (version 3) Call `fn` when the device goes online or the way out changes (`"online"`, `fn(via)`), or when it has no way out left (`"offline"`, `fn()`). One handler per event, `nil` removes it. Only changes: it isn't called for the state when it's set, which `net.online()` says. A script with a handler keeps running without `loop()` or timers. |
+| `net.wait_online([timeout_ms])` -> `true, via` or `nil, err` | (version 3) Inside a task: at once when online, otherwise when the device comes online, or `nil, "timeout"`. Without `timeout_ms` it waits as long as it takes. |
+| `net.wifi()` -> `state, [ip]` | The device's Wi-Fi: `"off"` (no network set up), `"connecting"` (joining, or rejoining after losing it) or `"connected"`, with the IP address. In the simulator, the simulated access point's state. For whether the device can reach anything, the tether included, `net.online()`. |
 | `net.connect(host, port, [opts])` -> `socket` or `nil, err` | Start connecting (host name or IPv4 address). Then `s:wait_connected()`. A connection opened while Wi-Fi is still joining waits for it (an app started at boot runs a few seconds before the network is there), and so do `http` and `mqtt`, which are built on this. The device's own control port (3333) refuses connections from scripts. `opts.tls = true`: TLS (HTTPS, MQTTS, ...) with the server's certificate checked against the built-in root certificates. `opts.ca = pem` trusts that CA instead (your own server) and implies `tls`. `opts.cert_name = name` (version 2) checks the certificate against that name instead of `host`, for a server reached by an address its certificate doesn't name (a device on the local network whose certificate is for a fixed name); it implies `tls`, and the name is also the one the server is asked for. |
 | `net.listen(port)` -> `server` or `nil, err` | Accept incoming connections: `srv:accept()` -> `socket` or `nil`. Port 3333 is the device's own. |
 | `s:wait_connected([timeout_ms])` -> `true` or `nil, err` | Wait until connected (default 5 s). Closes the socket on timeout. |

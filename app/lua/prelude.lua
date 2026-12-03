@@ -168,6 +168,33 @@ function udp:wait(timeout_ms, max)
   end
 end
 
+---------------------------------------------------------- network state
+-- net.on("online", fn(via)) / net.on("offline", fn()): told when the way
+-- out changes ("wifi", "tether" or none), sampled once a tick, so a change
+-- and its reversal within one tick give nothing. Not called for the state
+-- when set: net.online() says that.
+local net_kinds = { online = true, offline = true }
+local net_handlers = {}
+local net_last = select(2, net.online())
+
+function net.on(kind, fn)
+  check(net_kinds[kind], 'net.on: event is "online" or "offline"')
+  check(fn == nil or type(fn) == 'function', 'net.on: the handler must be a function (or nil)')
+  net_handlers[kind] = fn
+end
+
+-- Wait until the device is online: true, via, or nil, "timeout". No
+-- timeout_ms: as long as it takes.
+function net.wait_online(timeout_ms)
+  local deadline = timeout_ms and sys.millis() + timeout_ms
+  while true do
+    local on, via = net.online()
+    if on then return true, via end
+    if deadline and sys.millis() >= deadline then return nil, 'timeout' end
+    if current then yield() else return nil, 'wait_online() needs task()' end
+  end
+end
+
 -- Send everything. Inside a task it waits for buffer space; outside it
 -- gives up if the socket buffer is full.
 function sock:write_all(data)
@@ -400,6 +427,13 @@ end
 
 ------------------------------------------------------------------ tick
 return function(now, dt)
+  local via = select(2, net.online())
+  if via ~= net_last then
+    net_last = via
+    local fn = net_handlers[via and 'online' or 'offline']
+    if fn then fn(via) end
+  end
+
   for _ = 1, 16 do
     local kind, a, b, c, d, e = touch._event()
     if not kind then break end
@@ -462,5 +496,5 @@ return function(now, dt)
   if type(loop) == 'function' then loop(dt) return true end
   -- false: the script has nothing left to do
   return next(timers) ~= nil or #tasks > 0 or ble_scan_fn ~= nil or next(ble_subs) ~= nil
-    or next(touch_handlers) ~= nil
+    or next(touch_handlers) ~= nil or next(net_handlers) ~= nil
 end

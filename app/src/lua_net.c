@@ -19,6 +19,9 @@
  *   s:peer()                      -> "ip:port"
  *   srv = net.listen(port)        -> server | nil, err
  *   srv:accept()                  -> socket | nil (no client waiting)
+ *   net.wifi()                    -> "off" | "connecting" | "connected", ip
+ *   net.online()                  -> true, "wifi" | "tether", or false
+ *                                    (net.on and net.wait_online: the prelude)
  *
  * And UDP, one datagram at a time, to and from IPv4 addresses (broadcast
  * ones too; names aren't looked up):
@@ -271,6 +274,16 @@ static int l_wifi(lua_State *L)
     lua_pushstring(L, st);
     if (strcmp(st, "connected")) return 1;
     lua_pushstring(L, net_ip());
+    return 2;
+}
+
+/* net.online() -> true, "wifi" | "tether", or false */
+static int l_online(lua_State *L)
+{
+    const char *via = net_link();
+    lua_pushboolean(L, via != NULL);
+    if (!via) return 1;
+    lua_pushstring(L, via);
     return 2;
 }
 
@@ -594,6 +607,7 @@ void lua_net_register(lua_State *L)
     static const luaL_Reg funcs[] = {
         { "connect", l_connect }, { "listen", l_listen }, { "udp", l_udp }, { "_join", l_join }, { "_xor", l_xor },
         { "wifi", l_wifi },
+        { "online", l_online },
         { NULL, NULL },
     };
     luaL_newlib(L, funcs);

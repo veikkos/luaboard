@@ -438,7 +438,9 @@ const char *net_ip(void) { return s_ip; }
 
 bool net_wifi_up(void) { return s_state == NET_CONNECTED; }
 
-bool net_online(void) { return net_wifi_up() || tun_up(); }
+const char *net_link(void) { return net_wifi_up() ? "wifi" : tun_up() ? "tether" : NULL; }
+
+bool net_online(void) { return net_link() != NULL; }
 
 bool net_wifi_failing(void) { return s_state == NET_CONNECTING && s_retries > 0; }
 

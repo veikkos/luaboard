@@ -38,3 +38,6 @@ bool net_wifi_up(void);
  *  (tun.c). Ask this, not the Wi-Fi state, before anything that goes online
  *  (update checks, installs). */
 bool net_online(void);
+/** The way out: "wifi" (Wi-Fi wins when both are up), "tether", or NULL
+ *  when there's none. */
+const char *net_link(void);

@@ -11,7 +11,7 @@
    if APP_LUA_API_MIN <= lua_api <= APP_LUA_API. Version 1 is what the first
    release, 1.0.0, has; what each later one added is listed in LUA_API.md.
    (Lua itself owns LUA_API.) */
-#define APP_LUA_API          2
+#define APP_LUA_API          3
 #define APP_LUA_API_MIN      1
 
 /* app.json's text (and the marketplace index's copy of it): the most the
