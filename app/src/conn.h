@@ -26,6 +26,7 @@ typedef struct {
     int dns;                   /* CONN_RESOLVING: the lookup's slot */
     uint16_t port;
     bool app;                  /* an app's: never to this device's own control port */
+    uint32_t wifi_join;        /* > 0: over Wi-Fi, joined that time (net_wifi_join); ends with it */
     char host[DNS_HOST_MAX];
     int err;                   /* errno of a failed connect, send or receive */
     char errmsg[112];          /* why it closed otherwise (lookup, TLS); before err */
@@ -45,7 +46,9 @@ const char *conn_open(conn_t *c, const char *host, uint16_t port, bool tls, cons
 /** A connection that came in (accept): open, plain TCP. */
 void conn_adopt(conn_t *c, int fd);
 /** Move the wait for the network, the lookup, the connect or the handshake
- *  on, while state < CONN_OPEN. */
+ *  on, while state < CONN_OPEN. A connection over Wi-Fi ends ("network
+ *  lost") once that Wi-Fi is gone, though it rejoins: here, or at its next
+ *  send or receive. One through the tether isn't touched. */
 void conn_step(conn_t *c);
 /** Bytes sent (0: none now) or CONN_FAIL. */
 int conn_send(conn_t *c, const void *data, size_t len);

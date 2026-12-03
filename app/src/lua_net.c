@@ -323,12 +323,12 @@ static int l_listen(lua_State *L)
 /* ---------------------------------------------------------- socket:* */
 
 /* Move a connection that isn't up yet along: the lookup, the connect, the
-   TLS handshake. A TLS step's crypto can take a while on the chip: not
-   counted against the watchdog. */
+   TLS handshake; and end one whose Wi-Fi is gone (conn_step). A TLS step's
+   crypto can take a while on the chip: not counted against the watchdog. */
 static void update_connecting(lua_State *L, lsock_t *s)
 {
-    if (s->listening || s->c.state >= CONN_OPEN) return;
-    bool tls = s->c.tls != NULL;
+    if (s->listening || s->c.state == CONN_CLOSED) return;
+    bool tls = s->c.tls != NULL && s->c.state < CONN_OPEN;
     uint32_t t0 = hw_millis();
     conn_step(&s->c);
     settle(s);

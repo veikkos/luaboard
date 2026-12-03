@@ -1,7 +1,7 @@
-//! mqtt and the network: going offline, or losing the link it connected
-//! over, drops the connection at once and it reconnects as soon as there is
-//! a way out; and for an app on Lua API 3 the client keeps itself connected
-//! from the first connection, so the app writes no retry code.
+//! mqtt and the network: losing the Wi-Fi it connected over drops the
+//! connection at once and it reconnects as soon as there is a way out; and
+//! for an app on Lua API 3 the client keeps itself connected from the first
+//! connection, so the app writes no retry code.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -29,6 +29,22 @@ fn start(t: &mut T, name: &str, api: Option<u32>) {
     t.e(&["run", name]);
 }
 
+/// A broker that holds each CONNECT's answer until `release`, then answers
+/// `code`; `entered` counts the CONNECTs it holds.
+fn held_broker(code: u8) -> (Broker, Arc<AtomicUsize>, Arc<AtomicBool>) {
+    let (entered, release) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+    let (entered2, release2) = (entered.clone(), release.clone());
+    let gate = move |_: &str, _: &str, _: &str| {
+        entered2.fetch_add(1, Ordering::SeqCst);
+        let end = Instant::now() + Duration::from_secs(5);
+        while !release2.load(Ordering::SeqCst) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        code
+    };
+    (Broker::start(mqtt::Opts { auth: Some(Arc::new(gate)), ..Default::default() }), entered, release)
+}
+
 /// The broker's CONNECTs from this client id.
 fn connects(b: &Broker, id: &str) -> usize {
     b.log.lines().iter().filter(|l| l.starts_with(&format!("CONNECT {id}"))).count()
@@ -41,11 +57,11 @@ pub fn run(t: &mut T) {
     t.wifi_up();
 
     start(t, "m1", None);
-    let v1 = t.eval("return sys._lua_api()");
+    let v1 = t.eval("return sys._app_lua_api()");
     let old = t.eval("do mqtt.connect('mqtt://127.0.0.1:1') end");
     start(t, "m3", Some(3));
-    let v3 = t.eval("return sys._lua_api()");
-    t.check(v1 == "1" && v3 == "3", "sys._lua_api is the app's", |_| format!("no lua_api: {v1}, lua_api 3: {v3}"));
+    let v3 = t.eval("return sys._app_lua_api()");
+    t.check(v1 == "1" && v3 == "3", "sys._app_lua_api is the app's", |_| format!("no lua_api: {v1}, lua_api 3: {v3}"));
     t.check(old.contains("must be called inside task()"), "API 1 and 2 keep today's first connect", |_| {
         format!("got: {old}")
     });
@@ -54,12 +70,19 @@ pub fn run(t: &mut T) {
     let port = free_port();
     t.eval(&format!("L = mqtt.connect('mqtt://127.0.0.1:{port}', {{ client_id = 'late' }})"));
     t.advance(3000);
+    let why = t.eval("return tostring(L.error)");
     let late = Broker::start(mqtt::Opts { port, ..Default::default() });
     t.advance(5000); // (the next try, after its back-off)
     let ok = t.until_net(3.0, |_| connects(&late, "late") == 1);
     t.check(ok, "API 3: a broker that comes later is reached without app code", |t| {
         format!("connects {}, L.connected {}", connects(&late, "late"), t.eval("return L.connected"))
     });
+    let after = t.eval("return tostring(L.error)");
+    t.check(
+        why.contains("refused") && after == "nil",
+        "c.error says why it isn't connected yet, nil once it is",
+        |_| format!("before: {why}, connected: {after}"),
+    );
     t.eval("L:close()");
 
     // Offline: the client comes back at once, and connects when the network does.
@@ -101,18 +124,23 @@ pub fn run(t: &mut T) {
         format!("refused: {refused}, CONNECTs: {n}")
     });
 
+    // "Server unavailable" is the broker's passing state: tried again.
+    let tries = Arc::new(AtomicUsize::new(0));
+    let counted = tries.clone();
+    let busy = move |_: &str, _: &str, _: &str| if counted.fetch_add(1, Ordering::SeqCst) == 0 { 3 } else { 0 };
+    let busy = Broker::start(mqtt::Opts { auth: Some(Arc::new(busy)), ..Default::default() });
+    t.eval(&format!("U = mqtt.connect('mqtt://127.0.0.1:{}', {{ client_id = 'busy' }})", busy.port));
+    t.until_net(3.0, |_| tries.load(Ordering::SeqCst) == 1);
+    t.advance(2000); // (its back-off)
+    let ok = t.until_net(3.0, |t| t.eval("return U.connected") == "true");
+    let refused = t.eval("return tostring(U.refused)");
+    t.check(ok && refused == "nil", "API 3: server unavailable is tried again, not final", |_| {
+        format!("connected: {ok}, refused: {refused}, CONNECTs: {}", tries.load(Ordering::SeqCst))
+    });
+    t.eval("U:close()");
+
     // close() while the first connection is still being made: nothing comes of it.
-    let (entered, release) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
-    let (entered2, release2) = (entered.clone(), release.clone());
-    let gate = move |_: &str, _: &str, _: &str| {
-        entered2.fetch_add(1, Ordering::SeqCst);
-        let end = Instant::now() + Duration::from_secs(5);
-        while !release2.load(Ordering::SeqCst) && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        0
-    };
-    let held = Broker::start(mqtt::Opts { auth: Some(Arc::new(gate)), ..Default::default() });
+    let (held, entered, release) = held_broker(0);
     t.eval(&format!(
         "G = mqtt.connect('mqtt://127.0.0.1:{}', {{ client_id = 'gate', timeout = 60000, \
          on_connect = function() R.gate = 'connected' end }})",
@@ -126,6 +154,22 @@ pub fn run(t: &mut T) {
     let v = t.eval("return tostring(G.connected) .. ' ' .. tostring(R.gate)");
     t.check(closed && v == "false nil", "close() during the first connection: it doesn't connect after all", |_| {
         format!("connection closed: {closed}, connected/on_connect: {v}")
+    });
+    // ... and a refusal that comes after close() is no news to the app.
+    let (held, entered, release) = held_broker(5);
+    let n0 = t.eval("return #R.closes");
+    t.eval(&format!(
+        "G = mqtt.connect('mqtt://127.0.0.1:{}', {{ client_id = 'gate5', timeout = 60000, on_close = closed }})",
+        held.port
+    ));
+    t.until_net(3.0, |_| entered.load(Ordering::SeqCst) == 1);
+    t.eval("G:close()");
+    release.store(true, Ordering::SeqCst);
+    t.until_net(3.0, |_| held.log.has("CLOSE gate5"));
+    t.advance(1000);
+    let v = t.eval(&format!("return tostring(G.refused) .. ' ' .. (#R.closes - {n0})"));
+    t.check(v == "nil 0", "close() during a refused first connection: no refusal, no on_close", |_| {
+        format!("refused, on_close calls: {v}")
     });
 
     // Wi-Fi lost with the tether on: it drops and reconnects through the computer.
@@ -166,5 +210,37 @@ pub fn run(t: &mut T) {
         "Wi-Fi joining keeps a connection over the tether",
         |_| format!("connects {kept}, closes: {closes}"),
     );
+    t.stop();
+
+    // No Wi-Fi set up, tries failing on a long back-off: the tether coming
+    // is the network coming back, and it tries at once.
+    t.wipe();
+    t.boot();
+    start(t, "m5", Some(3));
+    let port = free_port();
+    t.eval(&format!("T = mqtt.connect('mqtt://127.0.0.1:{port}', {{ client_id = 'tet' }})"));
+    for _ in 0..16 {
+        t.advance(1000); // (tries at 0, 1, 3, 7 and 15 s: the next at 31)
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let b = Broker::start(mqtt::Opts { port, ..Default::default() });
+    let mut dev = t.dev();
+    let mut relay = Relay::new(true);
+    relay.now = || E2E_TIME;
+    relay.keep_every = Duration::ZERO;
+    let _ = relay.pump(&mut dev, Duration::ZERO);
+    let end = Instant::now() + Duration::from_secs(3);
+    let mut steps = 0;
+    while Instant::now() < end && connects(&b, "tet") == 0 {
+        if steps < 3 {
+            t.advance(300); // (under a second of the device's time in all)
+            steps += 1;
+        }
+        let _ = relay.pump(&mut dev, Duration::from_millis(2));
+    }
+    let n = connects(&b, "tet");
+    let _ = relay.stop(&mut dev);
+    drop(dev);
+    t.check(n == 1, "the tether coming ends the back-off: it connects at once", |_| format!("connects: {n}"));
     t.stop();
 }

@@ -139,6 +139,23 @@ pub fn run(t: &mut T) {
     t.advance(1000);
     let v = t.eval("return R.c");
     t.check(v.ends_with(": timeout"), "online and unanswered still says timeout", |_| format!("got: {v}"));
+
+    // A connection over Wi-Fi ends with it, though Wi-Fi is soon back (the
+    // server never saw it go, and the socket would wait on it for ever).
+    t.eval("C(1000)");
+    t.advance(200);
+    let before = t.eval("return R.c");
+    t.ctl(&["wifi=0", "advance=8000"]);
+    t.ctl(&["wifi=1", "advance=16000"]);
+    t.until_sim(2.0, |t| t.eval("return tostring(net.online())") == "true");
+    let v = t.eval(
+        "local st, why = S:status() local d, e = S:recv() \
+         return st .. ' ' .. tostring(why) .. ', ' .. tostring(d) .. ' ' .. tostring(e)",
+    );
+    let want = "closed network lost, nil network lost";
+    t.check(before == "true nil" && v == want, "losing Wi-Fi ends the connections over it", |_| {
+        format!("connected: {before}, after the loss: {v}")
+    });
     drop(server);
 
     // A script with only a net handler keeps running, and gets nothing from

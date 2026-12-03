@@ -8,6 +8,7 @@
 #include <stdbool.h>
 
 #include <stddef.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 /** Start Wi-Fi if credentials are stored. Call once at boot, after NVS. */
@@ -36,6 +37,9 @@ void net_drop_clients(const char *why);
 const char *net_ip(void);
 /** Joined the Wi-Fi network (has an address). */
 bool net_wifi_up(void);
+/** Which time Wi-Fi was joined since the start (1, 2, ...): a connection
+ *  made over one join is dead once it's another, or none. */
+uint32_t net_wifi_join(void);
 /** The device can reach the internet: over Wi-Fi, or else the USB tether
  *  (tun.c). Ask this, not the Wi-Fi state, before anything that goes online
  *  (update checks, installs). */

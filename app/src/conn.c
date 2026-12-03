@@ -32,7 +32,20 @@ void conn_close(conn_t *c)
     c->tun = -1;
     if (c->fd >= 0) close(c->fd);
     c->fd = -1;
+    c->wifi_join = 0;
     c->state = CONN_CLOSED;
+}
+
+/* Made over a Wi-Fi join that is over: the network under it is gone (the
+   peer may never notice, and the socket would wait on it for ever). Closed,
+   "network lost". */
+static bool wifi_gone(conn_t *c)
+{
+    if (!c->wifi_join || c->state == CONN_CLOSED) return false;
+    if (net_wifi_up() && net_wifi_join() == c->wifi_join) return false;
+    snprintf(c->errmsg, sizeof c->errmsg, "network lost");
+    conn_close(c);
+    return true;
 }
 
 /* A connection through the tether that the computer or the tether's end
@@ -153,6 +166,7 @@ static const char *begin(conn_t *c)
     } else {
         if (!numeric && (c->dns = dns_start(c->host)) < 0) return "too many name lookups at once";
         c->state = CONN_RESOLVING;
+        c->wifi_join = net_wifi_up() ? net_wifi_join() : 0;   /* (none: the simulator's own way out) */
     }
     if (numeric) start_connect(c, addr);
     return NULL;
@@ -191,6 +205,7 @@ void conn_adopt(conn_t *c, int fd)
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
     c->fd = fd;
+    c->wifi_join = net_wifi_up() ? net_wifi_join() : 0;
     c->state = CONN_OPEN;
 }
 
@@ -219,6 +234,7 @@ static bool connected(conn_t *c)
 
 void conn_step(conn_t *c)
 {
+    if (wifi_gone(c)) return;
     if (c->state == CONN_WAITING) {
         if (waiting_for_wifi(c)) return;
         const char *why = begin(c);
@@ -253,7 +269,7 @@ void conn_step(conn_t *c)
 
 int conn_send(conn_t *c, const void *data, size_t len)
 {
-    if (c->state != CONN_OPEN) return c->state == CONN_CLOSED ? CONN_FAIL : 0;
+    if (wifi_gone(c) || c->state != CONN_OPEN) return c->state == CONN_CLOSED ? CONN_FAIL : 0;
     if (len == 0) return 0;
     if (c->tls) {
         int rc = mbedtls_ssl_write(&c->tls->ssl, data, len);
@@ -269,7 +285,7 @@ int conn_send(conn_t *c, const void *data, size_t len)
 
 int conn_recv(conn_t *c, void *buf, size_t cap)
 {
-    if (c->state != CONN_OPEN) return c->state == CONN_CLOSED ? CONN_FAIL : 0;
+    if (wifi_gone(c) || c->state != CONN_OPEN) return c->state == CONN_CLOSED ? CONN_FAIL : 0;
     if (c->tls) {
         int rc = mbedtls_ssl_read(&c->tls->ssl, buf, cap);
         if (rc > 0) return rc;

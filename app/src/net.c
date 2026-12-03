@@ -30,6 +30,7 @@ typedef enum { NET_OFF, NET_CONNECTING, NET_CONNECTED } net_state_t;
 
 /* Set from the event-loop task, consumed by the main loop. */
 static atomic_int s_ev_start, s_ev_got_ip, s_ev_lost;
+static uint32_t s_joins;                  /* net_wifi_join */
 static atomic_int s_last_reason;
 
 static bool s_wifi_ready, s_wifi_started;
@@ -423,6 +424,7 @@ void net_poll(void)
         esp_netif_get_ip_info(s_netif, &ip);
         snprintf(s_ip, sizeof s_ip, IPSTR, IP2STR(&ip.ip));
         s_state = NET_CONNECTED;
+        s_joins++;
         s_retries = 0;
         start_listener();
         start_mdns();
@@ -437,6 +439,8 @@ void net_poll(void)
 const char *net_ip(void) { return s_ip; }
 
 bool net_wifi_up(void) { return s_state == NET_CONNECTED; }
+
+uint32_t net_wifi_join(void) { return s_joins; }
 
 const char *net_link(void) { return net_wifi_up() ? "wifi" : tun_up() ? "tether" : NULL; }
 

@@ -659,9 +659,9 @@ checked on the device, and `net.listen` takes none. The waiting helpers need a `
 |---|---|
 | `net.online()` -> `true, via` or `false` | (version 3) Whether the device can reach the network, and how: `via` is `"wifi"` or `"tether"` (Wi-Fi when both are up). A link being up, not a promise the internet answers (a Wi-Fi network's login page counts as online). |
 | `net.on(event, fn)` | (version 3) Call `fn` when the device goes online or the way out changes (`"online"`, `fn(via)`), or when it has no way out left (`"offline"`, `fn()`). One handler per event, `nil` removes it. Only changes: it isn't called for the state when it's set, which `net.online()` says. A script with a handler keeps running without `loop()` or timers. |
-| `net.wait_online([timeout_ms])` -> `true, via` or `nil, err` | (version 3) Inside a task: at once when online, otherwise when the device comes online, or `nil, "timeout"`. Without `timeout_ms` it waits as long as it takes. |
+| `net.wait_online([timeout_ms])` -> `true, via` or `nil, err` | (version 3) Inside a task: at once when online, otherwise when the device comes online, or `nil, "timeout"`. Without `timeout_ms` it waits as long as it takes. Outside a task: `true, via` when online, and `nil, "wait_online() needs task()"` when it would wait. |
 | `net.wifi()` -> `state, [ip]` | The device's Wi-Fi: `"off"` (no network set up), `"connecting"` (joining, or rejoining after losing it) or `"connected"`, with the IP address. In the simulator, the simulated access point's state. For whether the device can reach anything, the tether included, `net.online()`. |
-| `net.connect(host, port, [opts])` -> `socket` or `nil, err` | Start connecting (host name or IPv4 address). Then `s:wait_connected()`. A connection opened while Wi-Fi is joining or rejoining waits for it (an app started at boot runs a few seconds before the network is there), up to the wait's timeout, which then says `no network`; so do `http`, `ws` and `mqtt`, which are built on this. The device's own control port (3333) refuses connections from scripts. `opts.tls = true`: TLS (HTTPS, MQTTS, ...) with the server's certificate checked against the built-in root certificates. `opts.ca = pem` trusts that CA instead (your own server) and implies `tls`. `opts.cert_name = name` (version 2) checks the certificate against that name instead of `host`, for a server reached by an address its certificate doesn't name (a device on the local network whose certificate is for a fixed name); it implies `tls`, and the name is also the one the server is asked for. |
+| `net.connect(host, port, [opts])` -> `socket` or `nil, err` | Start connecting (host name or IPv4 address). Then `s:wait_connected()`. A connection opened while Wi-Fi is joining or rejoining waits for it (an app started at boot runs a few seconds before the network is there), up to the wait's timeout, which then says `no network`; so do `http`, `ws` and `mqtt`, which are built on this. A connection over Wi-Fi ends when that Wi-Fi is lost, though it comes back at once (the server may not have noticed, and the connection would wait on it for ever): its next read, write or `s:status()` says `"network lost"`. One through the tether stays until the tether ends. The device's own control port (3333) refuses connections from scripts. `opts.tls = true`: TLS (HTTPS, MQTTS, ...) with the server's certificate checked against the built-in root certificates. `opts.ca = pem` trusts that CA instead (your own server) and implies `tls`. `opts.cert_name = name` (version 2) checks the certificate against that name instead of `host`, for a server reached by an address its certificate doesn't name (a device on the local network whose certificate is for a fixed name); it implies `tls`, and the name is also the one the server is asked for. |
 | `net.listen(port)` -> `server` or `nil, err` | Accept incoming connections: `srv:accept()` -> `socket` or `nil`. Port 3333 is the device's own. |
 | `s:wait_connected([timeout_ms])` -> `true` or `nil, err` | Wait until connected (default 5 s). Closes the socket on timeout. |
 | `s:send(data)` -> `n` | Bytes accepted right now (may be fewer or 0, and 0 while connecting). `nil, "closed"` (or a TLS error) at the end. |
@@ -762,7 +762,10 @@ net.on("online", function() status("") end)
   `net.online()` false too there is no tether either.
 * `mqtt` needs none of this: it reconnects by itself, and on version 3 makes
   the first connection by itself too. Show its state from `on_connect` and
-  `on_close`. A `ws` app reconnects with `net.wait_online()` as above.
+  `on_close`, and `c.error` for why it isn't connected.
+* A connection over Wi-Fi ends when Wi-Fi goes (`"network lost"`), so a `ws`
+  app's `w:recv()` returns, and it reconnects with `net.wait_online()` as
+  above.
 
 ## mqtt - MQTT 3.1.1 client (built in)
 
@@ -773,14 +776,15 @@ own `mqtt.lua` to replace it.
 |---|---|
 | `mqtt.connect(url, [opts])` -> `client` or `nil, err` | `url` is `mqtt://host[:port]`, `mqtts://host[:port]` (TLS) or `host[:port]` (default port 1883, 8883 with TLS, or `opts.port`). Options below. Version 3, with `reconnect` on: returns the client at once, from anywhere, and the client makes the first connection itself and keeps trying (see `reconnect`). Versions 1 and 2, or `reconnect = false`: inside a task, one try, `nil, err` if it fails. |
 | `c:publish(topic, payload, [opts])` -> `true` / `true, "queued"` / `nil, err` | `opts.qos` 0 (default) or 1, `opts.retain`. While disconnected the message is queued. QoS 1 waits for the broker's confirmation inside a task (`opts.timeout`, default 5000 ms). |
-| `c:subscribe(filter, fn, [qos])` -> `true` / `true, "queued"` / `nil, err` | `fn(topic, message)` for matching messages (`+` and `#` wildcards). `qos` 0 (default) or 1. Kept across reconnects. Inside a task it waits for the broker's answer (`opts.timeout`): `nil, "refused by the broker"` (the broker doesn't allow the filter) or `nil, "timeout"`. A subscription refused later, when it is sent again after a reconnect, is dropped. |
+| `c:subscribe(filter, fn, [qos])` -> `true` / `true, "queued"` / `nil, err` | `fn(topic, message)` for matching messages (`+` and `#` wildcards). `qos` 0 (default) or 1. Kept across reconnects. Inside a task, while connected, it waits for the broker's answer (`opts.timeout`): `nil, "refused by the broker"` (the broker doesn't allow the filter) or `nil, "timeout"`. While not connected it is queued (`true, "queued"`, as on version 3 right after `mqtt.connect`) and sent on connecting; a subscription the broker refuses then, or when it is sent again after a reconnect, is dropped. |
 | `c:unsubscribe(filter)` -> `true` or `nil, "timeout"` | Stop a filter's messages: every callback `subscribe` gave it. Inside a task it waits for the broker's answer. |
 | `c:close()` | Disconnect cleanly and stop reconnecting. The broker does not publish the will. |
 | `c:queued()`, `c.dropped` | Messages waiting in the offline queue. Messages dropped because it was full. |
 | `c.connected` | Current state. |
-| `c.refused` | (version 3) The broker's reason when it refused the first connection (`"broker refused: ..."`, such as a wrong password): the client has stopped and won't try again. `nil` otherwise. |
-| `c.on_connect = function(c) end` | Called after every connection, e.g. to publish `online`. Give it as `opts.on_connect` to have it called for the first one too (when set on the client, it isn't there yet for the first). |
-| `c.on_close = function(err) end` | Called when the connection is lost (it will reconnect), and by `c:close()`. Can also be given as `opts.on_close`. |
+| `c.error` | Why it isn't connected: the last try's error (`"broker refused: server unavailable"`, `"cannot connect to ...: Connection refused"`), or why the connection was lost or closed. `nil` while connected, and before the first try. |
+| `c.refused` | (version 3) The broker's reason when it refused the first connection (`"broker refused: ..."`, such as a wrong password): the client has stopped and won't try again. Not for `"server unavailable"`, which it tries again. `nil` otherwise. |
+| `c.on_connect = function(c) end` | Called after every connection, e.g. to publish `online`. Version 3: the client makes its first connection in a task, after the code that called `mqtt.connect`, so one set on the client right after is there for the first. Versions 1 and 2: give it as `opts.on_connect` to have it called for the first one too. |
+| `c.on_close = function(err) end` | Called when the connection is lost (it reconnects, unless `reconnect = false`), when the broker refuses the first connection for good (version 3, `c.refused`: it stops), and by `c:close()`. Can also be given as `opts.on_close`. |
 | `mqtt.matches(filter, topic)` -> `bool` | Topic filter matching, as used for subscriptions. |
 
 Options for `mqtt.connect`:
@@ -795,7 +799,7 @@ Options for `mqtt.connect`:
 | `username`, `password` | none | |
 | `keepalive` | 60 s | A broker silent for 1.5× this is treated as gone (e.g. Wi-Fi dropped). 0 turns it off: no pings, and a dead connection goes unnoticed until a write fails. |
 | `will` | none | `{ topic, payload, qos, retain }`: published by the broker if the device disappears without `close()` (power cut, crash, lost Wi-Fi). |
-| `reconnect` | `true` | Reconnect after 1, 2, 4 … 30 s, then re-subscribe and send the queue. While Wi-Fi is on its way back it waits for the network instead, and tries the moment it's there. Losing the Wi-Fi it connected over (going offline, or Wi-Fi lost with the tether on) drops the connection at once (`on_close("network lost")`); one made over the tether stays when Wi-Fi joins, and ends with the tether. Version 3: the first connection too, made by the client after `mqtt.connect` returns; a refusal by the broker is final (`c.refused`). Versions 1 and 2: the first connection is not retried, `mqtt.connect` returns `nil, err`. |
+| `reconnect` | `true` | Reconnect after 1, 2, 4 … 30 s, then re-subscribe and send the queue. While Wi-Fi is on its way back it waits for it, and once there is a network again after none it tries at once. Losing the Wi-Fi it connected over ends the connection at once (`on_close("network lost")`), as it ends any connection over it (`net.connect`); one made over the tether stays when Wi-Fi joins, and ends with the tether. Version 3: the first connection too, made by the client after `mqtt.connect` returns; a refusal by the broker is final (`c.refused`). Versions 1 and 2: the first connection is not retried, `mqtt.connect` returns `nil, err`. |
 | `queue` | 100 | Max messages kept while offline (oldest dropped first). 0 = don't queue. |
 | `max_size` | 64 KiB | The biggest packet taken from the broker. A bigger one drops the connection (then reconnects). |
 | `clean` | `true` | Clean session. |
@@ -807,20 +811,22 @@ messages that weren't confirmed when the connection dropped are sent again, so
 the backend can occasionally get a duplicate (at-least-once). The queue lives in
 RAM, so a script restart or reboot loses it.
 
-Errors come back as values, e.g. `nil, "broker refused: bad user name or
-password"` or `nil, "cannot connect to 192.168.1.10:1883: Connection refused"`.
+Errors come back as values: `c.error`, e.g. `"broker refused: bad user name
+or password"` or `"cannot connect to 192.168.1.10:1883: Connection refused"`
+(on versions 1 and 2 `mqtt.connect` returns `nil, err` for the first
+connection).
 See `marketplace/ha_env` for a complete app. For testing with the simulator,
 run a broker on the computer, e.g. Mosquitto (`mosquitto -p 1883`).
 
 ```lua
 local mqtt = require("mqtt")
+local c = mqtt.connect("mqtt://192.168.1.10", {
+  client_id = "weather-1",
+  will = { topic = "weather-1/status", payload = "offline", retain = true },
+  on_connect = function(c) c:publish("weather-1/status", "online", { retain = true }) end,
+})
+c:subscribe("weather-1/cmd/#", function(topic, msg) print(topic, msg) end)
 task(function()
-  local c = assert(mqtt.connect("mqtt://192.168.1.10", {
-    client_id = "weather-1",
-    will = { topic = "weather-1/status", payload = "offline", retain = true },
-    on_connect = function(c) c:publish("weather-1/status", "online", { retain = true }) end,
-  }))
-  c:subscribe("weather-1/cmd/#", function(topic, msg) print(topic, msg) end)
   while true do
     c:publish("weather-1/knob", adc.read(adc.PORTB_IN), { qos = 1 })   -- queued while offline
     sleep(10000)

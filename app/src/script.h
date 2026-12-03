@@ -38,7 +38,8 @@ void script_stop(void);
 bool script_running(void);
 const char *script_current(void);  /* "<app>/<file>", "" if none */
 /* The Lua API the running app declares in its app.json (1 if it doesn't,
-   and for code without an app): sys._lua_api(), for the libraries. */
+   and for code without an app; not the firmware's, sys.info().lua_api):
+   sys._app_lua_api(), for the libraries. */
 int script_lua_api(void);
 /** Last script started (even if it failed or stopped), "" if none. */
 const char *script_last(void);
