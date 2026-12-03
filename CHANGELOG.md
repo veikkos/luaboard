@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+Apps can tell when the board is online and carry on the moment it is.
+
+- Lua API 3: `net.online()` says whether the board can reach the network and how (Wi-Fi or the USB tether), `net.on` tells an app when that changes, and `net.wait_online()` waits for it in a task.
+- An app's connection opened while Wi-Fi rejoins waits for it, as at boot, and says `no network` if it doesn't come in time.
+- MQTT drops its connection at once when the board goes offline or loses the link it used, and reconnects the moment the network is back. On Lua API 3 `mqtt.connect` returns at once and the client makes the first connection by itself too.
+
 ## 1.4.0
 
 Updates can install themselves, and a computer can restart the board.

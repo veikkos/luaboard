@@ -720,6 +720,50 @@ task(function()
 end)
 ```
 
+### Network apps
+
+The network comes and goes: Wi-Fi out of range, the router restarting, the
+tether unplugged. An app that fetches from a service handles it this way
+(version 3):
+
+```lua
+local http = require("http")
+local EVERY, MIN, MAX = 10 * 60 * 1000, 30 * 1000, 5 * 60 * 1000
+
+task(function()
+  local backoff = MIN
+  while true do
+    local st, body = http.get(URL)
+    if st == 200 then
+      show(body)
+      backoff = MIN
+      sleep(EVERY)
+    elseif not net.online() then
+      status("offline")
+      net.wait_online()                       -- back as soon as the network is
+    else
+      status(st and "HTTP " .. st or body)    -- the service's trouble (body: the error)
+      sleep(backoff)
+      backoff = math.min(backoff * 2, MAX)
+    end
+  end
+end)
+
+net.on("offline", function() status("offline") end)
+net.on("online", function() status("") end)
+```
+
+* Decide "offline" from `net.online()`, never from an error's text.
+* Wait for the network with `net.wait_online()`; don't back off from it.
+  The app carries on the moment the network is back.
+* Keep the back-off for the service's own errors (429, 5xx, rate limits),
+  which only the app knows how to treat.
+* For a setup hint, `net.wifi()` is `"off"` when no Wi-Fi is set up; with
+  `net.online()` false too there is no tether either.
+* `mqtt` needs none of this: it reconnects by itself, and on version 3 makes
+  the first connection by itself too. Show its state from `on_connect` and
+  `on_close`. A `ws` app reconnects with `net.wait_online()` as above.
+
 ## mqtt - MQTT 3.1.1 client (built in)
 
 `local mqtt = require("mqtt")`. Written in Lua on top of `net`. Upload your
