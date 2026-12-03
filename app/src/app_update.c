@@ -314,7 +314,7 @@ bool app_install_start(const char *app, char *err, size_t cap)
     if (s_in.busy) { snprintf(err, cap, "an install is under way"); return false; }
     if (!e) { snprintf(err, cap, s_have ? "not in the marketplace" : "the marketplace isn't known yet"); return false; }
     if (!strncmp(running, app, n) && running[n] == '/') { snprintf(err, cap, "the app is running"); return false; }
-    if (!net_online()) { snprintf(err, cap, "no Wi-Fi"); return false; }
+    if (!net_online()) { snprintf(err, cap, "no network"); return false; }
     memset(&s_in, 0, sizeof s_in);
     s_in.e = *e;
     s_in.n = apps_index_files(s_text, s_text_len, e, s_in.files, APPS_INDEX_MAX_FILES);

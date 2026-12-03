@@ -1238,7 +1238,7 @@ static const char *store_state(char *buf, size_t cap)
     if (ix) { snprintf(buf, cap, "%d apps", s_nstore); return buf; }
     if (app_update_checking()) return "checking";
     if (!app_update_configured()) return "no marketplace address";
-    if (!net_online()) return "no Wi-Fi";
+    if (!net_online()) return "no network";
     if (app_update_error()[0]) { snprintf(buf, cap, "unreachable: %s", app_update_error()); return buf; }
     return "checking";
 }
@@ -1849,7 +1849,7 @@ static void settings_event(act_t ev, const btn_event_t *e)
         if (s_ssel == S_SLEEP) { sleep_now(); break; }
         if (s_ssel == S_AUTOSTART) { open_pick(); break; }
         if (s_ssel == S_CHECK) {                      /* both checks now; the answer comes as a toast */
-            if (!net_online()) { menu_toast("no Wi-Fi"); break; }
+            if (!net_online()) { menu_toast("no network"); break; }
             update_check_now();
             app_update_check_force();
             s_checking = update_checking() || app_update_checking();

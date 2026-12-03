@@ -267,7 +267,7 @@ bool update_install(char *err, size_t cap)
     const update_manifest_t *u = update_available();
     if (!u) { snprintf(err, cap, "no update known"); return false; }
     if (ota_active()) { snprintf(err, cap, "an update is already running"); return false; }
-    if (!net_online()) { snprintf(err, cap, "no Wi-Fi"); return false; }
+    if (!net_online()) { snprintf(err, cap, "no network"); return false; }
     if (strncmp(u->url, "https://", 8)) { snprintf(err, cap, "the release address isn't https"); return false; }
     /* A check under way gives way to it: its turn comes again once this
        is over. */

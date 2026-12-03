@@ -127,5 +127,10 @@ pub fn run(t: &mut T) {
         format!("app_updates {before} -> {}", t.info("app_updates"))
     });
 
+    // No network at all (no Wi-Fi, no tether): says so as no network.
+    t.ctl(&["wifi=0", "advance=8000"]);
+    let out = app_install(t, "paint");
+    t.check(out.ends_with(": no network"), "an install with no network says no network", |_| out.replace('\n', " | "));
+
     t.stop();
 }
