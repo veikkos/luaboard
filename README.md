@@ -16,14 +16,15 @@
   <img src="docs/img/cores3.png" width="400" alt="CoreS3 in the simulator, showing Spotify now playing">
 </p>
 
-So far it has run on one real board, a CoreS3 Lite with the newer display
-(ILI9342E). The CoreS3 and the CoreS3 SE have only run in the simulator.
+So far it has run on two real boards, a CoreS3 Lite with the newer display
+(ILI9342E) and a CoreS3 SE. The CoreS3 has only run in the simulator.
 
 - Hot reload: save and the app restarts, on the board or in the simulator.
 - Cross-platform [simulator](platform/sim/README.md),
   [studio and CLI](pc-tool/README.md) for macOS, Windows and Linux.
-- USB or encrypted Wi-Fi link to the studio and CLI.
-- Firmware updates over Wi-Fi, offered by the device.
+- USB or encrypted Wi-Fi link to the studio and CLI, and the computer's
+  internet over USB for a board without Wi-Fi.
+- Firmware and app updates, offered by the device or installed by itself.
 - Apps from the [marketplace](https://github.com/veikkos/luaboard-marketplace),
   from Spotify and Google Calendar to electricity prices and Home Assistant,
   installed and updated on the board.
@@ -99,7 +100,7 @@ folder go along too, for `asset("logo.png")`. An optional `app.json` sets the me
 title and info:
 
 ```json
-{ "title": "Clock", "description": "Digital or analog", "version": "1.0.0", "author": "You", "license": "MIT", "lua_api": 1 }
+{ "title": "Clock", "description": "Digital or analog", "version": "1.0.0", "author": "You", "license": "MIT", "lua_api": 3 }
 ```
 
 `lua_api` is the [Lua API version](docs/LUA_API.md#api-version) the app was
@@ -137,14 +138,15 @@ on the device and in the studio.
 
 Networking uses non-blocking TCP sockets with TLS and UDP, plus built-in
 `mqtt`, `http`, `ws` (WebSocket), `json` and `oauth` libraries. `task()` and `sleep()` run network code as
-coroutines:
+coroutines, and `net.online()` and `net.on()` tell an app when the network
+comes and goes. The MQTT client connects and reconnects by itself:
 
 ```lua
 local mqtt = require("mqtt")
+local c = mqtt.connect("mqtt://192.168.1.10", { client_id = "weather-1" })
 task(function()
-  local c = assert(mqtt.connect("mqtt://192.168.1.10", { client_id = "weather-1" }))
-  while c.connected do
-    c:publish("weather-1/knob", adc.read(adc.PORTB_IN), { qos = 1 })
+  while true do
+    c:publish("weather-1/knob", adc.read(adc.PORTB_IN), { qos = 1 })   -- queued while offline
     sleep(10000)
   end
 end)

@@ -27,7 +27,7 @@ Over Wi-Fi it is wrapped in encrypted frames, so a terminal won't do there.
 * Host → device: one command per line, terminated by `\n` (`\r` is ignored).
   Maximum line length is 2047 bytes, and a longer line gets `ERR line too
   long (max 2047)`. Command names are case-insensitive, and so are the words
-  after `WIFI`, `PAIR`, `TIME`, `TOUCH`, `KEY` and `TUN`. Everything else is
+  after `WIFI`, `PAIR`, `TIME`, `TOUCH`, `KEY`, `AWAKE` and `TUN`. Everything else is
   case-sensitive, the subcommands of `SECRET` and the `CANCEL` of `BROWSER`
   included.
 * Device → host: lines terminated by `\n`. Every line starts with a tag:
@@ -39,6 +39,7 @@ Over Wi-Fi it is wrapped in encrypted frames, so a terminal won't do there.
 | `FILE <app>/<file> <size> <crc32hex>` | Data line of an `LS` reply (comes before the `OK`). |
 | `APP <name> <files> <bytes> <state>` | Data line of an `APPS` reply. |
 | `SECRET <app> <name> <bytes>` | Data line of a `SECRETS` reply. |
+| `FRAME <call>` | Data line of a `CRASH` reply. |
 | `LOG <text>` | Asynchronous: output of `print()` in a script (one line per line of output), and device notices about a script that draws nothing. |
 | `EVT <event> [details]` | Asynchronous: device state change. |
 | `TUN <frame>` | Asynchronous: a connection of the [USB tether](#usb-tether). |
@@ -156,8 +157,8 @@ holds <n>)`, `ERR an update is already running`. If the image stops for 3 s, `ER
 bytes)` as for `PUT`.
 
 While an update runs, other links get `ERR a firmware update is running` for
-everything except `PING`, `INFO`, `LS`, `APPS`, `GET`, `FB`, `TIME`, `HELP`
-and `CRASH`.
+everything except `PING`, `INFO`, `LS`, `APPS`, `GET`, `FB`, `TIME`, `TUN`,
+`HELP` and `CRASH`.
 
 The new firmware is in use at once and takes the next update right away. The
 old one stays in the other slot, and the device goes back to it if the new
@@ -182,8 +183,8 @@ On a USB link the port goes away during the reboot (the chip's USB
 re-enumerates), and a Wi-Fi client is dropped. The simulator keeps its serial
 port, so its clients see the `EVT boot` of the new firmware.
 
-Pulling a release from the device's own menu (Install on the update screen)
-reuses the events of `OTA`: `EVT ota started`, then `EVT ota installed` and
+Pulling a release from the device's own menu (Install on the update screen),
+or by Updates on auto, reuses the events of `OTA`: `EVT ota started`, then `EVT ota installed` and
 the reboot, or `EVT ota failed <why>` with the old firmware still running.
 A failed download says why in a few words there (as on the screen: `no
 connection`, `timed out`, `took too long`, `Wi-Fi dropped`, `server error 404`,
@@ -474,14 +475,18 @@ script ends. `ERR no pending browser request <id>` if the id isn't pending.
 | `EVT apps check-failed <why>` | The marketplace check failed. It comes again on the update check's retry times. |
 | `EVT update manual format=<n>` | The check found a release whose manifest is in a later format than this firmware reads: it has to be installed from a computer. Also `update=manual` in `INFO`. |
 | `EVT update check-failed <why>` | A check failed (no network, a bad answer, a manifest this firmware can't use). |
-| `EVT update install-failed got=<bytes>/<size> <why>` | Installing a release from the menu stopped while downloading, with the full reason (such as a TLS error's code), and `EVT ota failed <why>` with the short one follows. |
+| `EVT update install-failed got=<bytes>/<size> <why>` | Installing a release from the menu or by Updates on auto stopped while downloading, with the full reason (such as a TLS error's code), and `EVT ota failed <why>` with the short one follows. |
 | `EVT update offer ver=<version> wont-run=<app,app or ->` | The user opened the update row's confirm screen. `wont-run` lists the installed apps whose `lua_api` is outside the release's range. |
+| `EVT auto-update start fw=<version or -> apps=<n>` | Updates on auto began installing: a firmware release (or none) and the number of app updates. |
+| `EVT auto-update skip <why>` | Updates on auto had something to install but didn't start (such as no network or a low battery). |
+| `EVT auto-update done fw=<version or -> apps=<ok>/<n>` / `EVT auto-update failed <why>` | Updates on auto is over: what it installed, or why it stopped. |
+| `EVT off dropped by=setting` | A touch or USB power came while Updates on auto installed before turning off, so the device stays on. |
 | `EVT update offer manual` | The user opened the row of a release that needs a manual update: its screen tells what to do. |
 | `EVT browser <id> <app> <redirect> <url> <title>` | A script asks for a browser login (see above). |
 | `EVT browser-done <id> ok\|cancelled` | That request is over: close any prompt. |
 | `EVT started <app>/<file>` | A script was started (by `RUN`, the menu, autostart, or a restart after `INSTALL`/`SAVE`). |
 | `EVT stopped` | `STOP` stopped a running script. |
-| `EVT stopped <app>/<file> (back button)` / `(power key)` / `(exit)` / `(off)` | The user held B or pressed the power key, the script called `sys.exit()`, or the device turns off. |
+| `EVT stopped <app>/<file> (back button)` / `(power key)` / `(exit)` / `(off)` / `(auto update)` / `(restart)` | The user held B or pressed the power key, the script called `sys.exit()`, the device turns off, Updates on auto installs, or `RESTART`. |
 | `EVT menu` | The home menu is on the screen. |
 | `EVT screen off` / `EVT screen on` | The device went to sleep (Sleep after setting, a long press of the power key, Sleep now) or woke up. |
 | `EVT installed <app>` / `EVT uninstalled <app>` | The set of apps changed (`uninstalled` also from the device's menu). |
@@ -494,7 +499,7 @@ script ends. `ERR no pending browser request <id>` if the id isn't pending.
 | `EVT time synced <ISO 8601>` | The clock was set from the network for the first time since boot. |
 | `EVT time usb <ISO 8601>` | The [USB tether](#usb-tether) started, and the clock was set from the computer's. |
 | `EVT wifi lost reason=<n>` | Lost the network after being connected (ESP-IDF disconnect reason). The device keeps retrying with back-off up to 30 s. |
-| `EVT bye <why>` | Sent to a Wi-Fi client just before the device drops it: `another client connected`, `another client logged in`, `a firmware update is running`, `no login in time`, `paired anew` or `unpaired`. Encrypted to a logged-in client, in clear text to one that hasn't finished `HELLO`, and not sent to one in between. |
+| `EVT bye <why>` | Sent to a Wi-Fi client just before the device drops it: `another client connected`, `another client logged in`, `a firmware update is running`, `no login in time`, `paired anew`, `unpaired`, `restarting` (`RESTART`) or `restarting into the new firmware`. Encrypted to a logged-in client, in clear text to one that hasn't finished `HELLO`, and not sent to one in between. |
 | `EVT cleared <app>` | The app's data (secrets, stored values, Bluetooth bonds) was cleared from the device's menu. |
 
 ## Example session

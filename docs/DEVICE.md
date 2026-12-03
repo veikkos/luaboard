@@ -83,8 +83,9 @@ of the app.
 
 ## Firmware updates
 
-With Wi-Fi joined and Updates on check or auto, the device looks for a newer
-release on GitHub about a minute after it connects, and then once a day. It
+Online (over Wi-Fi or the USB tether) and with Updates on check or auto, the
+device looks for a newer release on GitHub about a minute after it comes
+online, and then once a day. It
 only reads a small file: on check, nothing is installed unless you tap Install. A check
 that fails (no network, GitHub unreachable) is silent and tried again in ten
 minutes, then in an hour, then daily. Settings > Check now looks right away.
@@ -152,9 +153,9 @@ it). A failure waits for the next night.
 ## Apps from the marketplace
 
 The [marketplace](https://github.com/veikkos/luaboard-marketplace) is where apps are published, each in its own folder
-with a version, a license and a README. With Wi-Fi joined and Updates on
-check or auto, the device reads the marketplace's index along with the firmware
-check (a minute after it connects, then daily). On check, nothing is installed unless
+with a version, a license and a README. Online and with Updates on check or
+auto, the device reads the marketplace's index along with the firmware check
+(a minute after it comes online, then daily). On check, nothing is installed unless
 you tap.
 
 "+ Marketplace", the last row of the home list, opens every app this firmware

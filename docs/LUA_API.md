@@ -34,7 +34,7 @@ app that fits comes.
 |---|---|
 | 1 | 1.0.0: everything below that isn't listed under a later version. |
 | 2 | 1.1.0: UDP: `net.udp` and its sockets. `cert_name` for TLS in `net.connect`, `http.request` and `mqtt.connect`. WebSocket: the `ws` library. `crypto.sha1`. |
-| 3 | 1.5.0: whether the device is online: `net.online`, `net.on` and `net.wait_online`. `mqtt.connect` keeps trying from the first connection. |
+| 3 | 1.5.0: whether the device is online: `net.online`, `net.on` and `net.wait_online`. `mqtt.connect` returns the client at once, also outside a task, and the client makes the first connection itself (`c.refused` when the broker refuses it). |
 
 ## Errors
 

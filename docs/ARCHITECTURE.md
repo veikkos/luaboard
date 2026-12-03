@@ -17,6 +17,7 @@
  │   syntax.rs        Lua syntax check                  │
  │   timezone.rs      zone names to POSIX TZ            │
  │   simctl.rs        the simulator's control channel   │
+ │   tether.rs        lending the computer's network    │
  └──────────────┬───────────────────────────────────────┘
                 │ text protocol (docs/PROTOCOL.md), over either link:
      USB:   real HW: USB-C ─ ESP32-S3 USB-Serial/JTAG   sim: pty or named pipe (esp32-sim)
@@ -34,16 +35,21 @@
  │ settings.c     the device's settings (NVS)           │
  │ sleep.c        screen off when idle or asked; wake;  │
  │                light sleep on battery                │
- │ power.c        turning off: sys.off, the setting,    │
+ │ power.c        turning off: sys.off, the setting     │
  │ wake_time.c    the wake-up time, the boot reason     │
  │ clock.c        NTP / RTC chip at boot; POSIX tz      │
+ │ tz.c           POSIX TZ zones, dates from web APIs   │
  │ protocol.c     commands, PUT/GET/FB, LOG/EVT output; │
  │                one session per link (USB, Wi-Fi)     │
  │ net.c          Wi-Fi join/retry, TCP server, mDNS    │
  │ conn.c         a TCP connection out in steps: name   │
  │                lookup (dns.c), connect, TLS (tls.c), │
- │                send and receive; for lua_net.c and   │
- │                httpc.c                               │
+ │                send and receive, over Wi-Fi or the   │
+ │                tether; waits while Wi-Fi joins, ends │
+ │                when its Wi-Fi is lost; for           │
+ │                lua_net.c and httpc.c                 │
+ │ tun.c          the USB tether's connections, TUN     │
+ │                frames (the computer's network)       │
  │ httpc.c        HTTPS GET in small steps, follows     │
  │                redirects, streams the body           │
  │ ota.c          a firmware image into the other slot, │
@@ -60,6 +66,9 @@
  │ apps_index.c   index.json parser: the newest version │
  │                of each app this firmware runs        │
  │ check_sched.c  when the update and app checks run    │
+ │ auto_update.c  Updates on auto: installs before      │
+ │                Turn off after, or at night;          │
+ │                auto_rules.c decides whether          │
  │ semver.c       app version compare (dev stamps too)  │
  │ json.c         the small JSON reader of appmeta.c,   │
  │                update_manifest.c and apps_index.c    │
@@ -71,9 +80,11 @@
  │ browser.c      browser login requests to the PC tool │
  │ script.c       Lua VM: heap cap, watchdog, require,  │
  │                timers + loop() via a Lua prelude     │
+ │ cstack.c       guard for the C stack under Lua       │
  │ lua_api.c      disp / touch / adc / gpio / sys       │
  │ lua_net.c      net: non-blocking TCP (TLS) and UDP   │
  │ lua_web.c      secrets / crypto / browser for Lua    │
+ │ lua_json.c     json.decode's parser, in steps        │
  │ lua_store.c    store: per-app values (/apps/.data)   │
  │ lua_i2c.c      i2c: the bus on Grove Port A          │
  │ lua_uart.c     uart: a serial port (Grove Port C)    │
@@ -92,6 +103,7 @@
  │                ws, json, oauth) embedded in the      │
  │                binary                                │
  │ vfs.c          apps: LittleFS /apps/<app>/<file>     │
+ │                (names.c: the names it accepts)       │
  │                + RAM uploads shadowing them;         │
  │                app data in /apps/.data/<app>         │
  │                staged installs: .stage/<app> swapped │
@@ -132,7 +144,8 @@
                      models/      ILI9342 (SPI), FT6336U touch, AXP2101 PMIC,
                                   AW9523B IO expander, BM8563 RTC, AW88298
                                   speaker amplifier (fed by the I2S mock),
-                                  BMI270 motion sensor, LTR-553 light
+                                  BMI270 motion sensor and its BMM150
+                                  compass, LTR-553 light
                                   sensor, SHT40 (the ENV unit) -
                                   register/bus-level models; ble_device.c,
                                   Bluetooth peripherals described in JSON
@@ -198,8 +211,8 @@ counter in NVS detects a crash loop: 3 boots in a row that end in a crash
 reset (by the chip's reset reason) while the autostart app runs make the next
 boot skip it. The count clears when the app stops, after it has run 10 minutes,
 and at a normal power-on. Keeping a finger on the screen during boot skips the
-autostart app too (safe mode). Holding B on the touch strip, or a short press
-of the power key, leaves any app from the device itself, so a script that
+autostart app too (safe mode). Holding B on the SE's touch strip, or a short
+press of the power key, leaves any app from the device itself, so a script that
 ignores every input never locks the user out of the menu. Wi-Fi event handlers
 only set flags. Reconnecting with back-off, the listener and mDNS all run in
 the main loop.
@@ -294,14 +307,17 @@ while every task waits. Touch and the power key are still polled, on every
 pass, so nothing depends on an interrupt line. `POWER_LIGHT_SLEEP` in
 `app_config.h` turns it off altogether. A script's open `uart` holds it
 off too, since the chip would lose what arrives while it sleeps. So does a pin
-pulsing with `gpio.pwm`, whose clock would stop.
+pulsing with `gpio.pwm`, whose clock would stop, and so do the camera, an app
+install and an `AWAKE` from the computer.
 
 Turning off is `power.c`'s. A request (an app's `sys.off`, or the Turn off
 after setting once the device has been asleep that long on battery with no
 app keeping it on) is acted on from the main loop, between Lua calls: the
 script is stopped as `sys.exit()` stops it, the app's name is noted in NVS
 so the next boot starts it again in place of the autostart app (once), and
-`hw_power_off()` sets the PMIC's power-off bit. A wake-up time is the RTC
+`hw_power_off()` sets the PMIC's power-off bit. With Updates on auto, the
+setting's off first installs the updates found (`auto_update.c`), and a touch
+or USB power meanwhile keeps the device on (`EVT off dropped`). A wake-up time is the RTC
 chip's job: `wake_time.c` rounds it down to what the chip's countdown
 timer (1 to 255 seconds or minutes) or its alarm (on the minute) can do,
 less a few seconds for the boot, so the device is on early and never late,
@@ -338,7 +354,7 @@ ends. With no card mounted its select line is held high, as at boot.
 | Timing | Host clock, `vTaskDelay` = `nanosleep` | FreeRTOS 100 Hz tick |
 | Cores | Host threads | The main task (Lua, UI, screen) on core 1; Wi-Fi, Bluetooth and esp_timer on core 0 |
 | LCD | ILI9342 model (C or E), instant SPI | 40 MHz SPI, ~30 ms per full frame |
-| Touch | Mouse on the screen / A-B-C keys | FT6336U |
+| Touch | Mouse on the screen / A-B-C keys (SE) | FT6336U |
 | ADC | Port B analog slider in the settings, ±3 LSB noise | Real SAR ADC (nonlinear, calibrate with `adc_cali`) |
 | Battery | Level and USB power in the settings | AXP2101 fuel gauge |
 | Memory | Host malloc | Framebuffer and Lua heap in 8 MB PSRAM |

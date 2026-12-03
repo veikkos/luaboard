@@ -1,8 +1,8 @@
 # Contributing
 
 Thanks for wanting to help. Bug reports and fixes are welcome, and so are
-reports from a real CoreS3
-([docs/BRINGUP.md](docs/BRINGUP.md) lists what to check). Apps go to the
+reports from a real board, a CoreS3
+above all ([docs/BRINGUP.md](docs/BRINGUP.md) lists what to check). Apps go to the
 [marketplace](https://github.com/veikkos/luaboard-marketplace), which this
 repository checks out at `marketplace/`.
 
@@ -90,8 +90,6 @@ Apps written today must keep working, so the Lua API changes carefully
 
 - Every change to it, additions included, raises `APP_LUA_API` in
   `app/src/app_config.h`, and LUA_API.md says what came in which version.
-  Until the first release it stays at 1, since no firmware without the
-  change is out there.
 - A change that breaks existing apps also raises `APP_LUA_API_MIN`, and is
   listed in LUA_API.md. Avoid one if there's any other way.
 - A wrong call raises an error. What goes wrong outside the script comes
