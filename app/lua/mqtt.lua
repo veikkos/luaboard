@@ -197,6 +197,7 @@ function Client:_open()
   if rc ~= 0 then s:close() return nil, 'broker refused: ' .. (CONNACK_ERRORS[rc] or rc) end
 
   self.sock, self.reader = s, r
+  self.via = select(2, net.online())
   self.connected = true
   self.gen = self.gen + 1
   self.last_send, self.last_recv = sys.millis(), sys.millis()
@@ -286,10 +287,21 @@ function Client:_read_loop(gen)
 end
 
 -- Keepalive pings, dead-connection detection, reconnecting with back-off.
-function Client:_supervise()
+-- Going offline, or losing the link it connected over (Wi-Fi gone, the
+-- tether left), drops the connection at once; while Wi-Fi is on its way
+-- back it waits for the network instead of backing off (with no network set
+-- up at all it tries as before: the simulator's connections then still go
+-- out, as net.connect's do). `first`: the first connection is
+-- still to be made (Lua API 3), so the loop makes it, and a refusal is final.
+function Client:_supervise(first)
   local backoff = 1000
+  local try_now = first
   while not self.closing do
-    if self.connected then
+    local _, via = net.online()
+    if self.connected and via ~= self.via then
+      self:_lost('network lost')
+      try_now = true
+    elseif self.connected then
       local now = sys.millis()
       if self.keepalive == 0 then                 -- off: no pings, no timeout
       elseif now - self.last_recv > self.keepalive * 1500 then
@@ -300,10 +312,20 @@ function Client:_supervise()
       sleep(500)
     elseif self.opts.reconnect == false then
       return
+    elseif not via and net.wifi() == 'connecting' then
+      sleep(500)                                  -- offline: try as soon as it's back
+      backoff, try_now = 1000, true
     else
-      sleep(backoff)
+      if not try_now then sleep(backoff) end
+      try_now = false
       if self.closing then return end
-      local ok = self:_open()
+      local ok, err = self:_open()
+      if not ok and first and tostring(err):find('broker refused', 1, true) then
+        self.refused, self.closing = err, true    -- retrying won't help
+        if self.on_close then self.on_close(err) end
+        return
+      end
+      if ok then first = false end
       backoff = ok and 1000 or math.min(backoff * 2, 30000)
     end
   end
@@ -382,7 +404,9 @@ end
 
 function Client:queued() return #self.queue end
 
--- Connect to a broker. Call inside task(). Returns a client or nil, error.
+-- Connect to a broker. Lua API 3 with reconnect on: returns the client at
+-- once and the client connects by itself (c.refused if the broker says no).
+-- Otherwise: inside task(), one try, a client or nil, error.
 -- opts: client_id, username, password, keepalive (s, default 60),
 --       clean (default true), timeout (ms, default 5000),
 --       will = { topic, payload, qos, retain }, tls, ca (PEM), cert_name,
@@ -391,8 +415,9 @@ function Client:queued() return #self.queue end
 --       on_connect, on_close (as c.on_connect, c.on_close: set before the
 --       first connection, so on_connect(c) is called for it too)
 function M.connect(url, opts)
-  if not in_task() then fail('mqtt.connect() must be called inside task()') end
   opts = opts or {}
+  local keep = sys._lua_api() >= 3 and opts.reconnect ~= false   -- returns at once, keeps trying
+  if not keep and not in_task() then fail('mqtt.connect() must be called inside task()') end
   for _, k in ipairs({ 'tls', 'clean', 'reconnect' }) do flag(opts, k, 'mqtt.connect') end
   local ka = opts.keepalive
   if ka ~= nil and (math.type(ka) ~= 'integer' or ka < 0 or ka > 65535) then
@@ -418,6 +443,10 @@ function M.connect(url, opts)
     subs = {}, pending = {}, acks = {}, queue = {}, dropped = 0,
     on_connect = opts.on_connect, on_close = opts.on_close,
   }, Client)
+  if keep then
+    task(function() c:_supervise(true) end)
+    return c
+  end
   local ok, err = c:_open()
   if not ok then return nil, err end
   task(function() c:_supervise() end)

@@ -57,6 +57,7 @@ mod s54_auto_update_night;
 mod s55_auto_update_failures;
 mod s56_restart;
 mod s57_net_online;
+mod s58_mqtt_online;
 pub mod update;
 
 pub type Section = fn(&mut T);
@@ -115,4 +116,5 @@ pub const ALL: &[(&str, Section)] = &[
     ("55-auto-update-failures", s55_auto_update_failures::run),
     ("56-restart", s56_restart::run),
     ("57-net-online", s57_net_online::run),
+    ("58-mqtt-online", s58_mqtt_online::run),
 ];

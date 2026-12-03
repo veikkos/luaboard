@@ -727,13 +727,14 @@ own `mqtt.lua` to replace it.
 
 | Function | Description |
 |---|---|
-| `mqtt.connect(url, [opts])` -> `client` or `nil, err` | `url` is `mqtt://host[:port]`, `mqtts://host[:port]` (TLS) or `host[:port]` (default port 1883, 8883 with TLS, or `opts.port`). Inside a task. Options below. |
+| `mqtt.connect(url, [opts])` -> `client` or `nil, err` | `url` is `mqtt://host[:port]`, `mqtts://host[:port]` (TLS) or `host[:port]` (default port 1883, 8883 with TLS, or `opts.port`). Options below. Version 3, with `reconnect` on: returns the client at once, from anywhere, and the client makes the first connection itself and keeps trying (see `reconnect`). Versions 1 and 2, or `reconnect = false`: inside a task, one try, `nil, err` if it fails. |
 | `c:publish(topic, payload, [opts])` -> `true` / `true, "queued"` / `nil, err` | `opts.qos` 0 (default) or 1, `opts.retain`. While disconnected the message is queued. QoS 1 waits for the broker's confirmation inside a task (`opts.timeout`, default 5000 ms). |
 | `c:subscribe(filter, fn, [qos])` -> `true` / `true, "queued"` / `nil, err` | `fn(topic, message)` for matching messages (`+` and `#` wildcards). `qos` 0 (default) or 1. Kept across reconnects. Inside a task it waits for the broker's answer (`opts.timeout`): `nil, "refused by the broker"` (the broker doesn't allow the filter) or `nil, "timeout"`. A subscription refused later, when it is sent again after a reconnect, is dropped. |
 | `c:unsubscribe(filter)` -> `true` or `nil, "timeout"` | Stop a filter's messages: every callback `subscribe` gave it. Inside a task it waits for the broker's answer. |
 | `c:close()` | Disconnect cleanly and stop reconnecting. The broker does not publish the will. |
 | `c:queued()`, `c.dropped` | Messages waiting in the offline queue. Messages dropped because it was full. |
 | `c.connected` | Current state. |
+| `c.refused` | (version 3) The broker's reason when it refused the first connection (`"broker refused: ..."`, such as a wrong password): the client has stopped and won't try again. `nil` otherwise. |
 | `c.on_connect = function(c) end` | Called after every connection, e.g. to publish `online`. Give it as `opts.on_connect` to have it called for the first one too (when set on the client, it isn't there yet for the first). |
 | `c.on_close = function(err) end` | Called when the connection is lost (it will reconnect), and by `c:close()`. Can also be given as `opts.on_close`. |
 | `mqtt.matches(filter, topic)` -> `bool` | Topic filter matching, as used for subscriptions. |
@@ -750,7 +751,7 @@ Options for `mqtt.connect`:
 | `username`, `password` | none | |
 | `keepalive` | 60 s | A broker silent for 1.5× this is treated as gone (e.g. Wi-Fi dropped). 0 turns it off: no pings, and a dead connection goes unnoticed until a write fails. |
 | `will` | none | `{ topic, payload, qos, retain }`: published by the broker if the device disappears without `close()` (power cut, crash, lost Wi-Fi). |
-| `reconnect` | `true` | Reconnect after 1, 2, 4 … 30 s, then re-subscribe and send the queue. The first connection is not retried: `mqtt.connect` returns `nil, err`. |
+| `reconnect` | `true` | Reconnect after 1, 2, 4 … 30 s, then re-subscribe and send the queue. While Wi-Fi is on its way back it waits for the network instead, and tries the moment it's there. Going offline, or losing the link it connected over (Wi-Fi lost with the tether on), drops the connection at once (`on_close("network lost")`). Version 3: the first connection too, made by the client after `mqtt.connect` returns; a refusal by the broker is final (`c.refused`). Versions 1 and 2: the first connection is not retried, `mqtt.connect` returns `nil, err`. |
 | `queue` | 100 | Max messages kept while offline (oldest dropped first). 0 = don't queue. |
 | `max_size` | 64 KiB | The biggest packet taken from the broker. A bigger one drops the connection (then reconnects). |
 | `clean` | `true` | Clean session. |

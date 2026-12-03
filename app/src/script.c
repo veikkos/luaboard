@@ -47,6 +47,7 @@ static uint32_t s_next_due, s_last_tick;
 static size_t s_heap_used, s_heap_peak;
 static uint32_t s_started;       /* when the current script started (ms) */
 static bool s_noticed;           /* "nothing drawn" check done for this run */
+static int s_app_api = 1;         /* the running app's lua_api (script_lua_api) */
 static bool s_returned_table;    /* the main chunk returned a table (a module?) */
 static bool s_exit_requested;    /* sys.exit() was called */
 static bool s_halted;            /* sys.exit()/sys.off(): nothing more of the app runs */
@@ -373,6 +374,7 @@ static bool vm_create(char *err, size_t errlen)
     vm_close();
     s_tick_ref = LUA_NOREF;
     s_heap_peak = s_heap_used;
+    s_app_api = 1;
     L = lua_newstate(l_alloc, NULL);
     if (!L) { snprintf(err, errlen, "out of memory creating VM"); return false; }
     lua_sethook(L, wd_hook, LUA_MASKCOUNT, WD_HOOK_COUNT);
@@ -428,6 +430,8 @@ void script_init(void)
     s_running = false;
     s_current[0] = 0;
 }
+
+int script_lua_api(void) { return s_app_api; }
 
 void script_set_default_app(const char *app)
 {
@@ -489,6 +493,7 @@ static bool run_inner(const char *name, char *err, size_t errlen)
 
     script_set_default_app(app);
     if (!vm_create(err, errlen)) { free(src); return false; }
+    s_app_api = meta.lua_api > 0 ? meta.lua_api : 1;
     gfx_fill(0);                 /* start from a black screen, not the old script's picture */
 
     /* Chunk name: the file name only, so messages read "main.lua:11: ...",

@@ -894,10 +894,16 @@ static int sys_watchdog_left(lua_State *L)
     return 1;
 }
 
+static int sys_lua_api(lua_State *L)
+{
+    lua_pushinteger(L, script_lua_api());
+    return 1;
+}
+
 static const luaL_Reg sys_funcs[] = {
     { "millis", sys_millis }, { "delay", sys_delay }, { "rate", sys_rate },
     { "heap", sys_heap }, { "battery", sys_battery }, { "port_power", sys_port_power }, { "info", sys_info },
-    { "exit", sys_exit }, { "off", sys_off }, { "_error", sys_error }, { "_watchdog_left", sys_watchdog_left }, { "_json_decoder", lua_json_decoder }, { "keep_on", sys_keep_on }, { "time", sys_time }, { "date", sys_date }, { "timezone", sys_timezone },
+    { "exit", sys_exit }, { "off", sys_off }, { "_error", sys_error }, { "_watchdog_left", sys_watchdog_left }, { "_lua_api", sys_lua_api }, { "_json_decoder", lua_json_decoder }, { "keep_on", sys_keep_on }, { "time", sys_time }, { "date", sys_date }, { "timezone", sys_timezone },
     { NULL, NULL },
 };
 

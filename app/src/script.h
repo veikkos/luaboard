@@ -37,6 +37,9 @@ int script_leave(lua_State *L, bool exit);
 void script_stop(void);
 bool script_running(void);
 const char *script_current(void);  /* "<app>/<file>", "" if none */
+/* The Lua API the running app declares in its app.json (1 if it doesn't,
+   and for code without an app): sys._lua_api(), for the libraries. */
+int script_lua_api(void);
 /** Last script started (even if it failed or stopped), "" if none. */
 const char *script_last(void);
 void script_tick(void);
