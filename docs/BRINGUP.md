@@ -162,9 +162,8 @@ section is what needs another board, or more of the SE.
 
 A CoreS3 SE:
 
-- The BM8563 RTC at 0x51 (listed for the SE in M5Stack's docs): it's fitted
-  and powered, keeps time over a reset, and sets VL after the board was
-  unplugged.
+- The BM8563 RTC at 0x51 sets VL after the board was unplugged (it keeps
+  time over a reset).
 - The speaker plays.
 
 A CoreS3:
