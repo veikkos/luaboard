@@ -162,8 +162,6 @@ section is what needs another board, or more of the SE.
 
 A CoreS3 SE:
 
-- Model detection: nothing answers at 0x69, where a CoreS3 and a Lite have
-  the BMI270.
 - The BM8563 RTC at 0x51 (listed for the SE in M5Stack's docs): it's fitted
   and powered, keeps time over a reset, and sets VL after the board was
   unplugged.
