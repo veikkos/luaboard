@@ -39,9 +39,13 @@ void clock_init(void)
     const char *tz = settings_timezone();
     apply_tz(clock_tz_valid(tz) ? tz : TZ_DEFAULT);
     /* The RTC chip keeps time while the board has power (reset button, a
-       crash, a firmware update) and, with a battery, while it's off. */
+       crash, a firmware update) and, with a battery, while it's off.
+       Without one (the SE) a power-on means the chip had no power either:
+       the SE's still holds the time it stopped at, with its VL flag clear,
+       so it isn't asked. */
+    bool kept = hw_boot_kind() != 'p' || hw_battery_present();
     int64_t t;
-    if (hw_rtc_read(&t) && t >= SANE_TIME) {
+    if (kept && hw_rtc_read(&t) && t >= SANE_TIME) {
         struct timeval tv = { .tv_sec = (time_t)t };
         settimeofday(&tv, NULL);
         s_from_rtc = true;
