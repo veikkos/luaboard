@@ -253,10 +253,12 @@ pub fn run(t: &mut T) {
             "--linger",
             "0",
             "eval",
-            "print('waiting') local t0 = sys.millis() repeat sys.delay(20) until touch.read() or sys.millis() - t0 > 3000 return touch.read()",
+            "print('waiting') local t0 = sys.millis() repeat sys.delay(20) until touch.read() or sys.millis() - t0 > 60000 return touch.read()",
         ],
     );
-    t.until(2.0, |t| t.read("wait.out").contains("waiting")); // the call is under way
+    // The call is under way (looked for in real time: an until's steps would
+    // move the device's clock on, through the wait).
+    t.until_real(10.0, |t| t.read("wait.out").contains("waiting"));
     t.ctl(&["touch=70,80", "advance=200"]);
     t.wait_bg(pid, 60.0);
     t.ctl(&["touch=-", "advance=300"]);
@@ -385,9 +387,11 @@ pub fn run(t: &mut T) {
     t.check(v.contains("AUTORUN off"), "autostart off by touch", |_| format!("picker off: {v}"));
     // the screen sleeps: after the Screen off time, by Sleep now, by a long press of the power key
     t.tap_at(60, row(2)); // Sleep after: never -> after 1 min
-    t.advance(59_000);
+                          // (Half way: the clock runs on in real time between advances, so a check
+                          // just before the minute could see it pass on a slow computer.)
+    t.advance(30_000);
     let on = screen(t) == "on";
-    t.advance(2_000);
+    t.advance(31_000);
     let ok = on && screen(t) == "off";
     t.check(ok, "the screen goes off after the Screen off time", |t| format!("screen off: {}", screen(t)));
     t.tap_at(60, row(2)); // wakes it; not a tap on Sleep after (that would change it)

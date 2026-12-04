@@ -1,6 +1,8 @@
 //! A firmware update over Wi-Fi, and one over USB that stops halfway.
 
 use std::fs;
+use std::process::Command;
+use std::time::{Duration, Instant};
 
 use super::ota::{cp, info, sha256, Raw, REBOOTS};
 use super::s06_wifi::monitor;
@@ -40,31 +42,41 @@ pub fn run(t: &mut T) {
     let mut r = String::new();
     let mut raw = Raw::start(t);
     raw.send(format!("\nOTA {size} {sha}\n").as_bytes());
-    if t.until(2.0, |_| raw.has("OK READY")) {
+    // (In real time: an until's steps would move the device's clock on
+    // towards the upload's 3 s timeout while the answer is on its way.)
+    if t.until_real(5.0, |_| raw.has("OK READY")) {
         r.push_str("ready: True\n");
     }
-    // The device's clock runs in real time between control lines, and the CLI
-    // calls below can take seconds on a slow computer: a piece of the image
-    // after each keeps the upload's 3 s timeout from coming before its turn.
-    let mut off = 60000.min(size);
+    // The device's clock runs in real time between control lines, and a CLI
+    // call or a monitor starting can take seconds on a slow computer: a piece
+    // of the image every 100 ms meanwhile keeps the upload's 3 s timeout from
+    // coming before its turn. (What the pieces hold doesn't matter: this
+    // upload ends in that timeout.)
+    let mut off = 60000;
     raw.send(&img[..off]);
     let mut feed = |raw: &mut Raw| {
-        raw.send(&img[off..off + 1024]);
-        off += 1024;
+        raw.send(&img[off..off + 64]);
+        off += 64;
     };
-    let v = wi(t, &["run", "keep"]).replace('\n', " ");
+    let cli = |args: &[&str]| {
+        let mut cmd = Command::new(&t.cli);
+        cmd.args(["-p", tcp.as_str(), "--linger", "0"]).args(args).env("LUABOARD_KEYS", &t.keys);
+        cmd
+    };
+    let v = fed(cli(&["run", "keep"]), &mut raw, &mut feed).replace('\n', " ");
     r.push_str(&format!("wifi run: {v} \n"));
-    feed(&mut raw);
-    if wi(t, &["info"]).contains("slot:") {
+    if fed(cli(&["info"]), &mut raw, &mut feed).contains("slot:") {
         r.push_str("wifi info: True\n");
     }
-    feed(&mut raw);
     // A Wi-Fi client that is logged in stays so while the update runs: a newer login
     // doesn't replace it (it may be the one sending the update), it is turned away.
     let _first = monitor(t, &tcp, "first.txt");
-    t.until(2.0, |t| grep("^monitoring", &t.read("first.txt")));
-    feed(&mut raw);
-    let late = wi(t, &["info"]).replace('\n', " ");
+    let end = Instant::now() + Duration::from_secs(10);
+    while !grep("^monitoring", &t.read("first.txt")) && Instant::now() < end {
+        feed(&mut raw);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let late = fed(cli(&["info"]), &mut raw, &mut feed).replace('\n', " ");
     // The image stops for 3 s of the device's time (just: the quiet after
     // counts too). The rest of it comes anyway, a PING inside each piece, a
     // tenth of a second apart. All of it goes in one batch of control lines,
@@ -75,7 +87,7 @@ pub fn run(t: &mut T) {
     // here, where the clock stands.
     let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let before = raw.pongs();
-    let mut lines = vec![format!("link={}", hex(&img[off..off + 64])), "advance=3050".to_string()];
+    let mut lines = vec![format!("link={}", hex(&img[65000..65064])), "advance=3050".to_string()];
     for i in 0..10 {
         let from = 65536 + i * 40;
         let mut piece = img[from..from + 40].to_vec();
@@ -126,4 +138,18 @@ pub fn run(t: &mut T) {
     let ok = info(t, "slot") == "ota_1" && wi(t, &["eval", "2+2"]) == "4";
     t.check(ok, "and it takes Wi-Fi commands again", |t| format!("after Wi-Fi update: {}", t.e(&["info"])));
     t.stop();
+}
+
+/// The CLI's output (its errors too), run while `feed` gives the upload a
+/// piece every 100 ms of real time.
+fn fed(mut cmd: Command, raw: &mut Raw, feed: &mut impl FnMut(&mut Raw)) -> String {
+    let job = std::thread::spawn(move || cmd.output());
+    while !job.is_finished() {
+        feed(raw);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    match job.join() {
+        Ok(Ok(o)) => format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)),
+        _ => "the CLI didn't run".into(),
+    }
 }

@@ -135,10 +135,14 @@ pub fn run(t: &mut T) {
     }
     let failed = evt(&raw, "ota failed");
     raw.finish();
-    let ok = started && failed == "ota failed took too long" && steps >= 55 && info(t, "slot") == "ota_0";
-    let ok = ok && t.wait_lua(2.0, MENU_PX);
+    // Not before its ten minutes, by the device's clock (it runs on in real
+    // time between the steps too, so the steps don't count it).
+    let took =
+        t.logged_at("install failed at").zip(t.logged_at("update: installing")).map(|(f, s)| f.saturating_sub(s));
+    let ok = started && failed == "ota failed took too long" && took.is_some_and(|ms| ms >= 600_000);
+    let ok = ok && info(t, "slot") == "ota_0" && t.wait_lua(2.0, MENU_PX);
     t.check(ok, "a download that never ends is given up", |t| {
-        format!("started {started}, event: {failed}, after {steps} steps of 10 s, slot: {}", info(t, "slot"))
+        format!("started {started}, event: {failed}, after {took:?} ms ({steps} steps), slot: {}", info(t, "slot"))
     });
 
     rel.pause(UPDATE_BIN, 100_000);

@@ -19,6 +19,8 @@
 
 static const char *TAG = "serial";
 
+#define OPEN_READER_WAIT_MS 3000   /* (mock_link_write) */
+
 /* A port with its TX wired to its RX (sim_uart_loopback): what's written
    comes back, up to this much unread. */
 #define LOOP_CAP 4096
@@ -136,6 +138,14 @@ int mock_link_write(host_link_t *link, const void *src, size_t size, int stall_t
        the data if no progress is made for stall_timeout_ms (no host reading).
        After a drop, further writes drop immediately until the buffer drains,
        so a script printing with no PC attached doesn't stall the main loop. */
+    /* The device's wait is for a computer's USB driver, which takes the bytes
+       as they come whatever its program is doing. Here the program itself
+       reads, from a buffer of a few KB, and a busy computer can leave it
+       unscheduled for longer than that wait: a reader that has the port
+       open is waited for as long as it waits for the device (the CLI's 3 s).
+       Nobody there is told at once (the pty hangs up, the pipe isn't
+       connected), so that still drops without waiting. */
+    if (stall_timeout_ms > 0 && stall_timeout_ms < OPEN_READER_WAIT_MS) stall_timeout_ms = OPEN_READER_WAIT_MS;
     static host_link_t *s_stalled;
     int n = host_link_write(link, src, size, s_stalled == link ? 0 : stall_timeout_ms);
     if (n == (int)size) {

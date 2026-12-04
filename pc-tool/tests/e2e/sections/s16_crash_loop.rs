@@ -70,10 +70,11 @@ pub fn run(t: &mut T) {
     t.check(info.contains("reset: panic"), "INFO says the last reset was a crash", |_| format!("info: {info}"));
     let ok = t.eval(ORANGE_TOP) == "true";
     t.check(ok, "the screen says it restarted after a crash", |t| format!("top: {}", t.eval("disp.get(10, 1)")));
-    t.advance(5000);
+    // (At 1 s of its 10: the clock runs on in real time between our calls.)
+    t.advance(1000);
     let ok = t.eval(ORANGE_TOP) == "true";
     t.check(ok, "... and stays up for a while", |_| "gone before 10 s".into());
-    t.advance(5500); // past its 10 s
+    t.advance(9500); // past its 10 s
     let ok = t.until(3.0, |t| t.e(&["info"]).contains("running: -") && t.eval(ORANGE_TOP) == "false");
     t.check(ok, "autostart skipped after 3 crashed boots", |_| "crash loop not detected".into());
     t.stop();

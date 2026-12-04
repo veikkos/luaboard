@@ -14,12 +14,20 @@ pub fn run(t: &mut T) {
     t.e(&["put", &widgets, "--run", "widgets.lua"]);
     let ok = t.wait_lua(2.0, NOTICE);
     t.check(ok, "module run on its own: notice instead of a black screen", |_| "no notice for widgets.lua".into());
-    t.write("late.lua", "timer.after(2500, function() disp.clear(disp.RED) end)\n");
+    // The script looks at the screen itself 100 ms in, on its own clock (the
+    // device's runs on in real time between our calls), and draws a minute in.
+    let late = format!(
+        "local function notice() {NOTICE} end\n\
+         timer.after(100, function() early = notice() end)\n\
+         timer.after(60000, function() disp.clear(disp.RED) end)\n"
+    );
+    t.write("late.lua", &late);
     t.e(&["put", &t.path("late.lua"), "--run", "late.lua"]);
-    let ok = t.eval(NOTICE) == "false";
-    t.check(ok, "no notice right after start", |_| "notice too early".into());
-    let ok = t.until_sim(2.0, |t| t.eval(NOTICE) == "true");
+    let ok = t.until_sim(2.0, |t| t.eval("early ~= nil") == "true") && t.eval("early") == "false";
+    t.check(ok, "no notice right after start", |t| format!("notice too early: {}", t.eval("early")));
+    let ok = t.until_sim(5.0, |t| t.eval(NOTICE) == "true");
     t.check(ok, "running without drawing: notice", |_| "no 'is running' notice".into());
+    t.advance(60_000);
     let ok =
         t.until_sim(2.0, |t| t.eval("disp.get(5, 1)") == t.eval("disp.get(100, 100)") && t.eval(NOTICE) == "false");
     t.check(ok, "first drawing replaces the notice", |_| "notice left on screen".into());
@@ -55,7 +63,7 @@ pub fn run(t: &mut T) {
     let ok = t.until(2.0, |t| t.e(&["info"]).contains("running: t/main.lua"));
     t.check(ok, "autostart without the finger", |t| {
         let info = t.e(&["info"]);
-        format!("autostart: {}", info.lines().filter(|l| l.contains("running")).collect::<Vec<_>>().join("\n"))
+        format!("autostart: {}", info.replace('\n', " | "))
     });
     t.stop();
 }

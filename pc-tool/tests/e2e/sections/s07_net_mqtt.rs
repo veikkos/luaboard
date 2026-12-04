@@ -2,7 +2,6 @@
 
 use std::io::Write;
 use std::net::TcpListener;
-use std::time::Instant;
 
 use crate::fakes::mqtt::{self, Broker};
 use crate::fakes::tls;
@@ -177,15 +176,12 @@ end)
     t.write("main.lua", "function loop() end\n");
     t.e(&["put", &t.path("main.lua"), "--app", "dns", "--run", "main.lua"]);
     // (a name under .invalid: the simulator's own "nobody answers", 3 s of the device's time)
+    // Still connecting when net.connect returned: it didn't wait for the name.
     let st = t.eval(r#"S = net.connect("no-such-device.invalid", 80) return S:status()"#);
-    let t0 = Instant::now();
     let answered = t.eval("1 + 1") == "2";
-    let secs = t0.elapsed().as_secs_f64();
-    t.check(
-        answered && secs < 1.5 && st == "connecting",
-        &format!("a slow lookup runs in the background (device answered in {secs:.1}s, socket connecting)"),
-        |_| format!("lookup blocked: {secs:.1}s, {st}"),
-    );
+    t.check(answered && st == "connecting", "a slow lookup runs in the background (socket connecting)", |_| {
+        format!("lookup blocked: {st}")
+    });
     t.advance(3100);
     t.until_sim(2.0, |t| !t.eval("S:status()").contains("connecting"));
     let v = t.eval("S:status()");

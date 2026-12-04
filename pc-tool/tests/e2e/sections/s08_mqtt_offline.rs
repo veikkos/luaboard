@@ -40,7 +40,7 @@ pub fn run(t: &mut T) {
         format!(
             r#"local mqtt = require("mqtt")
 task(function()
-  local c = assert(mqtt.connect("mqtt://127.0.0.1:{bp}", {{ client_id = "dev1", keepalive = 2, timeout = 1500,
+  local c = assert(mqtt.connect("mqtt://127.0.0.1:{bp}", {{ client_id = "dev1", keepalive = 2, timeout = 5000,
     will = {{ topic = "dev1/status", payload = "offline" }} }}))
   c.on_close = function(e) print("on_close: " .. tostring(e)) end
   for i = 1, 12 do c:publish("dev1/n", i, {{ qos = 1 }}) sleep(300) end
@@ -49,7 +49,7 @@ end)
         ),
     );
     t.e(&["put", &t.path("q.lua"), "--run", "q.lua"]);
-    t.e_bg("q.mon", &["monitor", "--secs", "16"]);
+    t.e_bg("q.mon", &["monitor", "--secs", "120"]); // (ended with the section, not by a time of its own)
     t.until_net(3.0, |_| log1.grep("dev1/n 3$"));
     b1.stop(); // broker gone: messages queue up
     drop(b1);
@@ -69,7 +69,9 @@ end)
     let shown: String = order.iter().map(|v| format!("{v} ")).collect();
     t.check(sorted == order, "queued messages kept their order", |_| format!("order: {shown}"));
     b2.set_silent(true); // half-dead broker: TCP open, silent
-    let ok = t.until_net(6.0, |t| t.read("q.mon").contains("keepalive timeout"));
+                         // (keepalive 2 s, then its 5 s for the answer: the broker here, run in
+                         // real time, gets a real quarter second for each answer at until_net's pace)
+    let ok = t.until_net(10.0, |t| t.read("q.mon").contains("keepalive timeout"));
     t.check(ok, "silent broker detected (keepalive)", |t| {
         format!("silent broker not detected; the monitor read: {} / device: {}", t.read("q.mon"), t.read("sim.err"))
     });

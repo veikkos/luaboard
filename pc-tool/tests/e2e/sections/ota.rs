@@ -31,6 +31,23 @@ pub fn sha256(data: &[u8]) -> String {
     hex(&Sha256::digest(data))
 }
 
+/// The device's serial link, opened here. "In use" for a moment is this
+/// program's own doing: opening tries the port as a real one first, with a
+/// lock, and a process another section starts just then has that file (and
+/// lock) until its exec.
+pub fn open(t: &T) -> Box<dyn luaboard::Link> {
+    let end = Instant::now() + Duration::from_secs(2);
+    loop {
+        match luaboard::open_link_poll(&t.tty, 115200, Duration::from_millis(1)) {
+            Ok(link) => return link,
+            Err(e) if format!("{e:#}").contains("in use") && Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(e) => panic!("the serial link: {e:#}"),
+        }
+    }
+}
+
 /// A link to the device held open: what is sent goes out step by step, what
 /// the device says is collected as it comes. The serial link is opened here
 /// (when `send` returns the device has the bytes, so an advance right after
@@ -45,19 +62,7 @@ pub struct Raw {
 
 impl Raw {
     pub fn start(t: &T) -> Raw {
-        // "In use" for a moment is this program's own doing: opening tries
-        // the port as a real one first, with a lock, and a process another
-        // section starts just then has that file (and lock) until its exec.
-        let end = Instant::now() + Duration::from_secs(2);
-        let mut link = loop {
-            match luaboard::open_link_poll(&t.tty, 115200, Duration::from_millis(1)) {
-                Ok(link) => break link,
-                Err(e) if format!("{e:#}").contains("in use") && Instant::now() < end => {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                Err(e) => panic!("the serial link: {e:#}"),
-            }
-        };
+        let mut link = open(t);
         let out = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
@@ -128,11 +133,12 @@ impl Raw {
     /// Everything the device has said, also to what was sent last: a PING
     /// goes after it, and its answer (left out of the text) ends the wait.
     /// A device that takes no commands right then (in the middle of an
-    /// upload) is given 0.3 s instead.
+    /// upload) is given 5 s instead: real time, so long enough for a slow
+    /// computer to bring the answer that does come.
     pub fn finish(mut self) -> String {
         let before = self.pongs();
         self.send(b"\nPING\n");
-        let end = Instant::now() + Duration::from_millis(300);
+        let end = Instant::now() + Duration::from_millis(5000);
         while self.pongs() == before && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(1));
         }

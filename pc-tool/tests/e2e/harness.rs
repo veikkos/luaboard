@@ -469,6 +469,16 @@ impl T {
     pub fn read(&self, name: &str) -> String {
         String::from_utf8_lossy(&fs::read(self.work.join(name)).unwrap_or_default()).into_owned()
     }
+    /// When the device last logged a line with `what` in it, by its own
+    /// clock (the milliseconds since its start in "W (3000) tag: ..."): a
+    /// time that doesn't depend on when we looked.
+    pub fn logged_at(&self, what: &str) -> Option<u64> {
+        self.read("sim.err")
+            .lines()
+            .rev()
+            .find(|l| l.contains(what))
+            .and_then(|l| l.get(3..)?.split(')').next()?.parse().ok())
+    }
 
     // ---- the simulator -----------------------------------------------------
 

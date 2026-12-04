@@ -311,9 +311,15 @@ bool sim_time_advancing(void) { return atomic_load(&s_ff_on); }
    playing seconds after the minute.
 
    A thread that does neither within HOLD_US of the host's time (it was
-   woken for nothing, or is busy for long) is waited for no longer. */
+   woken for nothing, or is busy for long) is waited for no longer.
+   200 ms: a busy computer can leave a thread (or a server, below)
+   unscheduled for tens of milliseconds, and a fast-forward that went on
+   meanwhile ran the chip's timeouts out in no time. Not much more: what
+   waits it out on purpose (a server a test keeps silent) pays it each
+   time, and a second made some fast-forwards take longer than the tests
+   wait for them. */
 #define THREADS_MAX 16
-#define HOLD_US     50000
+#define HOLD_US     200000
 #define NEVER       INT64_MAX
 static struct {
     bool used;

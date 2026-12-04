@@ -98,7 +98,8 @@ const char *host_link_name(const host_link_t *l);
 int host_link_read(host_link_t *l, void *buf, size_t len, int timeout_ms);
 /** Write, waiting at most `stall_ms` (-1: for ever) for the PC to take
  *  bytes when its buffer is full; returns how many went (the rest is
- *  dropped, like a cable nobody listens on). */
+ *  dropped, like a cable nobody listens on). With nobody having the port
+ *  open it doesn't wait. */
 int host_link_write(host_link_t *l, const void *buf, size_t len, int stall_ms);
 /** Wait up to `ms` for input on the link or on one of the `n` sockets
  *  `socks` (not on Windows: the link only); true if there is some. Ends

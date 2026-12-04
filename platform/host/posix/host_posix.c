@@ -305,6 +305,7 @@ int host_link_write(host_link_t *l, const void *buf, size_t len, int stall_ms)
             if (stall_ms > 0 && now - stalled_since >= (int64_t)stall_ms * 1000) break;
             struct pollfd pfd = { .fd = l->pty, .events = POLLOUT };
             int r = poll(&pfd, 1, stall_ms);
+            if (r > 0 && (pfd.revents & POLLHUP)) break;   /* nobody has it open: drop at once */
             if (r > 0 && (pfd.revents & POLLOUT)) {
                 if (now != stalled_since) host_sleep_ms(1);   /* said writable before, and wasn't */
                 continue;

@@ -34,14 +34,18 @@ pub fn unplug_fw(t: &mut T) -> (String, bool) {
     (since(t, m), off)
 }
 
-/// Unplugged until the auto update starts, then `meanwhile`; true once
-/// the device has booted the new firmware and is on, running `app`.
-fn interrupted(t: &mut T, meanwhile: &[&str], app: &str) -> (String, bool) {
+/// Unplugged until the auto update starts, then `meanwhile` while the
+/// firmware downloads (it's paused for it: the download and the reboot
+/// could otherwise be over before we saw it start); true once the device
+/// has booted the new firmware and is on, running `app`.
+fn interrupted(t: &mut T, rel: &FakeReleases, meanwhile: &[&str], app: &str) -> (String, bool) {
     t.advance(61_000);
     let m = mark(t);
+    rel.pause(UPDATE_BIN, 100_000);
     t.ctl(&["usb=0", "advance=1500"]);
     let started = t.until(10.0, |t| since(t, m).contains("auto: start fw="));
     t.ctl(meanwhile);
+    rel.resume();
     let installed = started && t.until(60.0, |t| since(t, m).contains("update: installed"));
     let back = installed && t.until(10.0, |t| t.info("running") == app);
     (since(t, m), back && t.is("on"))
@@ -110,13 +114,13 @@ pub fn run(t: &mut T) {
 
     t.say("   USB at the reboot, a touch meanwhile: an ordinary boot");
     let found = t.until(5.0, |t| t.info("update") == RELEASE);
-    let (log, on) = interrupted(t, &["usb=1"], "hello/main.lua");
+    let (log, on) = interrupted(t, &rel, &["usb=1"], "hello/main.lua");
     let ok = found && on && log.contains("auto: off after update: on USB power") && t.info("slot") == "ota_0";
     t.check(ok, "USB plugged in meanwhile: the boot after the update stays on, in the app", |_| {
         format!("found {found}, on {on}: {}", said(&log))
     });
     let found = checked(t, RELEASE);
-    let (log, on) = interrupted(t, &["touch=160,120", "advance=150", "touch=-", "advance=250"], "hello/main.lua");
+    let (log, on) = interrupted(t, &rel, &["touch=160,120", "advance=150", "touch=-", "advance=250"], "hello/main.lua");
     let ok = found && on && !log.contains("auto: off after update") && t.info("slot") == "ota_1";
     t.check(ok, "touched meanwhile: the boot after the update stays on, in the app", |_| {
         format!("found {found}, on {on}: {}", said(&log))

@@ -332,6 +332,7 @@ bool ota_finish(char *msg, size_t cap)
     snprintf(line, sizeof line, "restarting into %.40s", desc.version);
     screen_update("Firmware updated", line, 100);
     proto_eventf("ota installed ver=%s slot=%s rebooting", desc.version, s_up.part->label);
+    ESP_LOGI(TAG, "%s installed on %s", desc.version, s_up.part->label);
     snprintf(msg, cap, "%s", desc.version);
     s_reboot_at = (hw_millis() + OTA_REBOOT_DELAY_MS) | 1;   /* the reply gets out first */
     return true;

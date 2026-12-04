@@ -1,5 +1,9 @@
 //! Remote touch (TOUCH, KEY) and the frame buffer only when it changed (FB <crc>).
 
+use std::io::Read;
+use std::time::{Duration, Instant};
+
+use super::ota;
 use crate::harness::{Ppm, T};
 
 const EV_LUA: &str = r#"ev = {}
@@ -11,6 +15,39 @@ end
 function evs() local s = table.concat(ev, " ") ev = {} return s end
 function loop() disp.clear(0) end
 "#;
+
+/// Ask for the frame, read nothing for 200 ms, then read it: (the pixel
+/// bytes that came, the bytes the reply said would come).
+fn slow_frame(t: &T) -> (usize, usize) {
+    let mut link = ota::open(t);
+    let mut got = Vec::new();
+    let _ = luaboard::write_all_reading(&mut *link, b"FB\n", Duration::from_secs(5), &mut |b| got.extend_from_slice(b));
+    std::thread::sleep(Duration::from_millis(200));
+    let mut buf = [0u8; 8192];
+    let mut quiet = Instant::now();
+    let (mut start, mut want) = (None, 0);
+    while quiet.elapsed() < Duration::from_secs(3) {
+        if let Ok(n) = link.read(&mut buf) {
+            if n > 0 {
+                got.extend_from_slice(&buf[..n]);
+                quiet = Instant::now();
+            }
+        }
+        if start.is_none() {
+            let text = String::from_utf8_lossy(&got).into_owned();
+            if let Some(at) = text.find("OK 320 240 rgb565 ") {
+                if let Some(nl) = text[at..].find('\n') {
+                    want = text[at..at + nl].split(' ').nth(4).and_then(|n| n.parse().ok()).unwrap_or(0);
+                    start = Some(at + nl + 1);
+                }
+            }
+        }
+        if start.is_some_and(|s| got.len() - s >= want) {
+            break;
+        }
+    }
+    (start.map_or(0, |s| got.len() - s), want)
+}
 
 fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or("")
@@ -24,7 +61,9 @@ pub fn run(t: &mut T) {
     t.write("ev.lua", EV_LUA);
     t.e(&["put", &t.path("ev.lua"), "--app", "ev", "--run", "ev.lua"]);
 
-    t.e(&["touch", "50", "60"]);
+    // (--hold 0: the default 100 ms is held in real time, and a CLI a busy
+    // computer leaves waiting for 800 ms turns it into a hold)
+    t.e(&["touch", "50", "60", "--hold", "0"]);
     t.advance(100);
     let v = t.eval("evs()");
     t.check(v == "tap:50,60", "touch X Y taps the screen", |_| format!("remote tap: {v}"));
@@ -84,6 +123,11 @@ pub fn run(t: &mut T) {
     t.check(out.contains("(320x240)") && same, "luaboard screenshot: the frame as the LCD shows it", |_| {
         format!("screenshot: {out}, same as the LCD: {same}")
     });
+    // A computer slow to read (a busy one) still gets the whole frame: while
+    // it has the port open the device waits for it, as for a real computer
+    // whose USB driver takes the bytes whatever its program is doing.
+    let (got, want) = slow_frame(t);
+    t.check(got >= want && want > 0, "a slow reader gets the whole frame", |_| format!("{got} of {want} bytes"));
 
     t.e(&["touch", "power"]);
     t.advance(300);

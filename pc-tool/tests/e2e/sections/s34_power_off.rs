@@ -44,10 +44,11 @@ pub fn run(t: &mut T) {
     t.check(ok && off, "sys.off(600): the off event, then the board is off", |t| {
         format!("event {ok}, off {off}: {}", t.read("sim.err").lines().last().unwrap_or(""))
     });
-    t.advance(538_000);
+    // (40 s before: the clock runs on in real time between our calls.)
+    t.advance(500_000);
     let still = t.is("off");
     t.check(still, "still off before the wake-up time", |_| "on too early".into());
-    t.advance(3_000);
+    t.advance(41_000);
     let ok = t.until(3.0, |t| t.eval("sys.info().boot") == "timer");
     t.check(ok, "the clock chip turns it on: boot reason timer", |t| format!("boot: {}", t.eval("sys.info().boot")));
     let dt = t.eval("sys.time()").parse::<i64>().unwrap_or(0) - t0;

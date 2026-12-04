@@ -339,11 +339,11 @@ fn wrong_keys(keys: &str) -> String {
         .collect()
 }
 
-/// `luaboard -p W monitor --secs 3` in the background, its output to `out`.
+/// `luaboard -p W monitor` in the background, its output to `out`, until dropped.
 pub(super) fn monitor(t: &T, w: &str, out: &str) -> Bg {
     let f = fs::File::create(t.work.join(out)).unwrap();
     let child = Command::new(&t.cli)
-        .args(["-p", w, "monitor", "--secs", "3"])
+        .args(["-p", w, "monitor", "--secs", "120"]) // (stopped when dropped, not by a time of its own)
         .env("LUABOARD_KEYS", &t.keys)
         .stdin(Stdio::null())
         .stdout(f.try_clone().unwrap())

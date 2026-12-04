@@ -10,10 +10,12 @@ pub fn run(t: &mut T) {
     t.wipe();
     t.boot_with(&["--set", "usb_host=gone"]);
     let gone = t.ask("sensor=usbhost:off");
-    t.advance(2000);
-    let still = t.ask("sensor=usbhost:off");
-    t.check(gone && still, "nothing is done about it in the first seconds", |_| format!("gone {gone}, at 2 s {still}"));
-    t.advance(1500);
+    t.advance(3500);
+    // When it acted, by the device's clock: ours runs on in real time between calls.
+    let at = t.logged_at("no computer heard: asking it to start on the port again");
+    t.check(gone && at.is_some_and(|ms| ms >= 3000), "nothing is done about it in the first seconds", |_| {
+        format!("gone {gone}, asked at {at:?} ms")
+    });
     let back = t.ask("sensor=usbhost:on");
     let pong = t.e(&["ping"]);
     t.check(
@@ -24,13 +26,11 @@ pub fn run(t: &mut T) {
     t.stop();
 
     // On a charger nobody ever answers: two tries, then it's left alone.
+    // (One batch of control lines each: the clock stands between them.)
     t.boot_with(&["--set", "usb_host=gone"]);
-    t.advance(3400);
-    t.ctl(&["usb_host=gone"]);
-    t.advance(3400);
+    t.ctl(&["advance=3400", "usb_host=gone", "advance=3400"]);
     let second = t.ask("sensor=usbhost:on");
-    t.ctl(&["usb_host=gone"]);
-    t.advance(8000);
+    t.ctl(&["usb_host=gone", "advance=8000"]);
     let third = t.ask("sensor=usbhost:off");
     t.check(second && third, "a port that stays quiet is tried twice, no more", |_| {
         format!("second {second}, left alone {third}")

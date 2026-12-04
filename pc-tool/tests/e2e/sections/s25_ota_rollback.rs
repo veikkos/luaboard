@@ -33,16 +33,18 @@ pub fn run(t: &mut T) {
     t.keep_restart_notice = false;
     let out = t.e_ahead(&["update", &boot_sim.to_string_lossy()], REBOOTS);
     t.check(grep("done: running .* on ota_1", &out), "it boots first", |_| format!("boot-crash update: {out}"));
-    let err = t.read("sim.err");
-    let at = err
-        .lines()
-        .rev()
-        .find_map(|l| l.strip_prefix("I (")?.strip_suffix(") ota: rebooting into the new firmware"))
-        .and_then(|ms| ms.parse::<i64>().ok());
+    // From the image in to the reboot, by the device's clock: the reboot
+    // doesn't wait for the screen's 10 s. (Not the reboot's time of the boot:
+    // the image takes real time to come, which the device's clock runs through.)
+    let installed = t.logged_at(" installed on ota_1");
+    let at = t.read("sim.err").lines().rev().find_map(|l| {
+        l.strip_prefix("I (")?.strip_suffix(") ota: rebooting into the new firmware")?.parse::<u64>().ok()
+    });
+    let gap = installed.zip(at).map(|(i, r)| r.saturating_sub(i));
     t.check(
-        at.is_some_and(|ms| ms < RESTART_NOTICE_S * 1000),
+        gap.is_some_and(|ms| ms < RESTART_NOTICE_S as u64 * 1000 / 2),
         "an update during the Restarted screen doesn't wait for it",
-        |_| format!("rebooted at {at:?} ms of the boot"),
+        |_| format!("installed at {installed:?} ms, rebooted at {at:?} ms of the boot"),
     );
     // It crashes a second into each boot; a crash ends the advance it happens in.
     for _ in 0..8 {

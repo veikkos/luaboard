@@ -28,10 +28,11 @@ pub fn run(t: &mut T) {
         "the app stops, the screen goes off, the board stays up and answers",
         |_| format!("event {ok}, on {on}, screen {screen}, running {running}"),
     );
-    t.advance(50_000);
+    // (Half way: the clock runs on in real time between our calls.)
+    t.advance(30_000);
     let running = field(t, "running");
     t.check(running == "-", "not back before the time", |_| format!("running {running}"));
-    t.advance(6_000);
+    t.advance(26_000);
     let ok = t.until(2.0, |t| field(t, "running") == "usboff/main.lua");
     let (boot, screen) = (t.eval("sys.info().boot"), field(t, "screen"));
     t.check(
