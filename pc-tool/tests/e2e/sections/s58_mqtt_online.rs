@@ -73,7 +73,9 @@ pub fn run(t: &mut T) {
     let why = t.eval("return tostring(L.error)");
     let late = Broker::start(mqtt::Opts { port, ..Default::default() });
     t.advance(5000); // (the next try, after its back-off)
-    let ok = t.until_net(3.0, |_| connects(&late, "late") == 1);
+                     // Connected as the app sees it too (the broker saw it before its answer
+                     // reached the device): c.error is cleared with it.
+    let ok = t.until_net(3.0, |t| connects(&late, "late") == 1 && t.eval("return L.connected") == "true");
     t.check(ok, "API 3: a broker that comes later is reached without app code", |t| {
         format!("connects {}, L.connected {}", connects(&late, "late"), t.eval("return L.connected"))
     });
