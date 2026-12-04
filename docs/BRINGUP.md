@@ -1,10 +1,10 @@
 # To verify on the real board
 
 The board support was written from M5Stack's documentation and their display
-library's CoreS3 setup, before the hardware was available. A CoreS3 Lite has
-since run it: what was seen working there is no longer listed. These are the
-things still to check, by part of the board. The last section is what needs
-a board other than a Lite.
+library's CoreS3 setup, before the hardware was available. A CoreS3 Lite and
+a CoreS3 SE have since run it: what was seen working there is no longer
+listed. These are the things still to check, by part of the board. The last
+section is what needs another board, or more of the SE.
 
 ## The microSD card
 
@@ -162,20 +162,12 @@ a board other than a Lite.
 
 A CoreS3 SE:
 
-- It starts and stays up on USB alone, with no battery to carry it, also
-  after its PMIC lost all power (the rails are left as the chip has them,
-  but for the three of the sensors and the camera, ALDO3, BLDO1 and BLDO2,
-  which the firmware switches off at every start: on a Lite the display,
-  the card and the speaker run that way).
-- Battery detection: AXP2101 status1 bit3 reads 0 without a battery, so
-  `sys.battery()` gives `nil` and the menu shows no battery.
 - Model detection: nothing answers at 0x69, where a CoreS3 and a Lite have
   the BMI270.
 - The BM8563 RTC at 0x51 (listed for the SE in M5Stack's docs): it's fitted
   and powered, keeps time over a reset, and sets VL after the board was
   unplugged.
 - The speaker plays.
-- The touch strip gives touches at y 258..279, as the three buttons.
 
 A CoreS3:
 
