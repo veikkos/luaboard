@@ -25,11 +25,11 @@ pub fn run(t: &mut T) {
     // pins are let go either way.
     t.write("live/main.lua", "function loop() disp.clear(0x00ff00) end\n");
     t.e(&["put", &t.path("live/main.lua"), "--app", "live", "--run", "main.lua"]);
-    let running = t.until(3.0, |t| t.e(&["info"]).contains("running: live/main.lua"));
+    let running = t.until(3.0, |t| t.info("running") == "live/main.lua");
     let out = t.e(&["run", "nosuch"]);
     let ok = running
         && out.contains("no such app")
-        && t.e(&["info"]).contains("running: -")
+        && t.info("running") == "-"
         && t.until(3.0, |t| t.shot("screen.ppm").red_pixels() > 5000);
     t.check(ok, "running an app that isn't there stops the old one, on the error screen", |t| {
         format!("running before: {running}; run: {out}; info: {}", t.e(&["info"]))

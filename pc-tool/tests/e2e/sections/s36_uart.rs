@@ -75,7 +75,7 @@ pub fn run(t: &mut T) {
     // A script that leaves the port open: it's closed when the script ends.
     t.write("ser/main.lua", "uart.open(115200)\nfunction loop() end\n");
     t.e(&["put", &t.path("ser/main.lua"), "--app", "ser", "--run", "main.lua"]);
-    t.until(2.0, |t| t.e(&["info"]).contains("running: ser/main.lua"));
+    t.until(2.0, |t| t.info("running") == "ser/main.lua");
     let open = t.eval("#uart.read()") == "0";
     t.e(&["stop"]);
     let v = t.eval("select(2, pcall(uart.read))");

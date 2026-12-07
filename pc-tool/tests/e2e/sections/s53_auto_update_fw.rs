@@ -9,7 +9,7 @@ use std::fs;
 
 use super::market::{self, app_json, checks};
 use super::ota::with_version;
-use super::s52_auto_update::{in_order, main_v, mark, plug_in, publish, said, since, unplug, updates_row};
+use super::s52_auto_update::{downloaded, in_order, main_v, mark, plug_in, publish, said, since, unplug, updates_row};
 use super::update::bin_url;
 use crate::fakes::marketplace::FakeMarket;
 use crate::fakes::releases::{manifest, FakeReleases, MANIFEST, UPDATE_BIN};
@@ -29,7 +29,7 @@ pub fn unplug_fw(t: &mut T) -> (String, bool) {
     t.advance(61_000);
     let m = mark(t);
     t.ctl(&["usb=0", "advance=1500"]);
-    let ok = t.until(60.0, |t| since(t, m).contains("auto: off after update"));
+    let ok = downloaded(t, m) && t.until(10.0, |t| since(t, m).contains("auto: off after update"));
     let off = ok && t.wait_off();
     (since(t, m), off)
 }
@@ -46,7 +46,7 @@ fn interrupted(t: &mut T, rel: &FakeReleases, meanwhile: &[&str], app: &str) -> 
     let started = t.until(10.0, |t| since(t, m).contains("auto: start fw="));
     t.ctl(meanwhile);
     rel.resume();
-    let installed = started && t.until(60.0, |t| since(t, m).contains("update: installed"));
+    let installed = started && downloaded(t, m) && since(t, m).contains("update: installed");
     let back = installed && t.until(10.0, |t| t.info("running") == app);
     (since(t, m), back && t.is("on"))
 }

@@ -97,7 +97,7 @@ pub fn run(t: &mut T) {
     // A script that leaves a pin pulsing: it stops when the script ends.
     t.write("pulse/main.lua", "gpio.pwm(gpio.PORTB_OUT, 500, 0.5)\nfunction loop() end\n");
     t.e(&["put", &t.path("pulse/main.lua"), "--app", "pulse", "--run", "main.lua"]);
-    t.until(2.0, |t| t.e(&["info"]).contains("running: pulse/main.lua"));
+    t.until(2.0, |t| t.info("running") == "pulse/main.lua");
     let on = t.ask("pwm=8:500:500");
     t.e(&["stop"]);
     let off = t.ask("pwm=8:off") && t.ask("pin=8:idle");

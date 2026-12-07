@@ -27,7 +27,9 @@ pub fn run(t: &mut T) {
     // The world starts at E2E_TIME again and the chip was set from it during
     // the first boot: not earlier than that, and not wildly later. (How much
     // later depends on how long the first boot ran, so no tighter bound.)
-    let ok = s >= E2E_TIME as i64 && s < E2E_TIME as i64 + 3600;
+    // The chip counts whole seconds: a time set in the last moments of one
+    // reads a second behind.
+    let ok = s >= E2E_TIME as i64 - 1 && s < E2E_TIME as i64 + 3600;
     let time = t.e(&["time"]);
     t.check(ok && time.contains("RTC chip"), "time from the RTC chip after a reset, without Wi-Fi", |t| {
         format!("rtc: {s}, {}", t.e(&["time"]))
@@ -43,7 +45,7 @@ pub fn run(t: &mut T) {
     t.stop();
     t.boot_with(&["--set", "wifi=0", "--set", "battery=80"]);
     let s = secs(t);
-    let ok = s >= E2E_TIME as i64 && s < E2E_TIME as i64 + 3600;
+    let ok = s >= E2E_TIME as i64 - 1 && s < E2E_TIME as i64 + 3600;
     t.check(ok, "with a battery: time from the RTC chip after a power-on", |t| format!("rtc: {s}, {}", t.e(&["time"])));
 
     t.crash();

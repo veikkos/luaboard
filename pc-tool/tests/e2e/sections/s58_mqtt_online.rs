@@ -10,10 +10,12 @@ use std::time::{Duration, Instant};
 use crate::fakes::mqtt::{self, Broker};
 use crate::harness::{free_port, E2E_TIME, T};
 use luaboard::tether::Relay;
+use luaboard::{Device, Msg};
 
 const MAIN_LUA: &str = r#"R = { closes = {} }
 mqtt = require("mqtt")
 function closed(e) R.closes[#R.closes + 1] = tostring(e) end
+function up() R.ups = (R.ups or 0) + 1 print("up " .. R.ups) end
 function loop() end
 "#;
 
@@ -43,6 +45,16 @@ fn held_broker(code: u8) -> (Broker, Arc<AtomicUsize>, Arc<AtomicBool>) {
         code
     };
     (Broker::start(mqtt::Opts { auth: Some(Arc::new(gate)), ..Default::default() }), entered, release)
+}
+
+/// One turn of the relay; what the app prints comes with it, into `said`.
+fn pump(relay: &mut Relay, dev: &mut Device, said: &mut String) {
+    for m in relay.pump(dev, Duration::from_millis(2)).unwrap_or_default() {
+        if let Msg::Log(l) = m {
+            said.push_str(&l);
+            said.push('\n');
+        }
+    }
 }
 
 /// The broker's CONNECTs from this client id.
@@ -91,7 +103,7 @@ pub fn run(t: &mut T) {
     let b = Broker::start(mqtt::Opts::default());
     t.ctl(&["wifi=0", "advance=8000"]);
     let v = t.eval(&format!(
-        "C = mqtt.connect('mqtt://127.0.0.1:{}', {{ client_id = 'm3', on_close = closed }}) C:publish('m3/n', '1') \
+        "C = mqtt.connect('mqtt://127.0.0.1:{}', {{ client_id = 'm3', on_close = closed, on_connect = up }}) C:publish('m3/n', '1', {{ qos = 1 }}) \
          return tostring(C ~= nil) .. ' ' .. tostring(C.connected)",
         b.port
     ));
@@ -143,6 +155,7 @@ pub fn run(t: &mut T) {
 
     // close() while the first connection is still being made: nothing comes of it.
     let (held, entered, release) = held_broker(0);
+    t.server_silent(true);
     t.eval(&format!(
         "G = mqtt.connect('mqtt://127.0.0.1:{}', {{ client_id = 'gate', timeout = 60000, \
          on_connect = function() R.gate = 'connected' end }})",
@@ -152,6 +165,7 @@ pub fn run(t: &mut T) {
     t.eval("G:close()");
     release.store(true, Ordering::SeqCst);
     let closed = t.until_net(3.0, |_| held.log.has("CLOSE gate"));
+    t.server_silent(false);
     t.advance(1000);
     let v = t.eval("return tostring(G.connected) .. ' ' .. tostring(R.gate)");
     t.check(closed && v == "false nil", "close() during the first connection: it doesn't connect after all", |_| {
@@ -159,6 +173,7 @@ pub fn run(t: &mut T) {
     });
     // ... and a refusal that comes after close() is no news to the app.
     let (held, entered, release) = held_broker(5);
+    t.server_silent(true);
     let n0 = t.eval("return #R.closes");
     t.eval(&format!(
         "G = mqtt.connect('mqtt://127.0.0.1:{}', {{ client_id = 'gate5', timeout = 60000, on_close = closed }})",
@@ -168,6 +183,7 @@ pub fn run(t: &mut T) {
     t.eval("G:close()");
     release.store(true, Ordering::SeqCst);
     t.until_net(3.0, |_| held.log.has("CLOSE gate5"));
+    t.server_silent(false);
     t.advance(1000);
     let v = t.eval(&format!("return tostring(G.refused) .. ' ' .. (#R.closes - {n0})"));
     t.check(v == "nil 0", "close() during a refused first connection: no refusal, no on_close", |_| {
@@ -181,22 +197,26 @@ pub fn run(t: &mut T) {
     // TUN ON at every pump: the device's clock runs ahead of ours here, and
     // the relay's every 2 s of ours would let the tether end (5 s of its).
     relay.keep_every = Duration::ZERO;
+    // What the app prints (each connection up: "up N") comes with the pumps.
+    let mut said = String::new();
     let _ = relay.pump(&mut dev, Duration::ZERO); // (the tether on)
     t.ctl(&["wifi=0"]);
     for _ in 0..12 {
         t.advance(1000);
-        let _ = relay.pump(&mut dev, Duration::from_millis(2));
+        pump(&mut relay, &mut dev, &mut said);
     }
+    // The third connection is up when the app has its CONNACK, which comes
+    // through the relay too: not yet when the broker has the CONNECT.
     let end = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < end && connects(&b, "m3") < 3 {
-        let _ = relay.pump(&mut dev, Duration::from_millis(2));
+    while Instant::now() < end && !(connects(&b, "m3") == 3 && said.contains("up 3\n")) {
+        pump(&mut relay, &mut dev, &mut said);
     }
     let n = connects(&b, "m3");
     // Wi-Fi back while connected over the tether: that connection is fine, kept.
     t.ctl(&["wifi=1"]);
     for _ in 0..20 {
         t.advance(1000);
-        let _ = relay.pump(&mut dev, Duration::from_millis(2));
+        pump(&mut relay, &mut dev, &mut said);
     }
     let kept = connects(&b, "m3");
     let _ = relay.stop(&mut dev);

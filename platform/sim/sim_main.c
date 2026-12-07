@@ -239,7 +239,7 @@ static HOST_NORETURN void become(const char *image, const boot_t *b, const char 
 
 /* --control PORT: "key=value" lines, applied like --set while running, and
  * advance=MS to fast-forward the chip's clock (sim_time_advance), skip=MS to
- * make it jump (sim_time_skip). Each line
+ * make it jump (sim_time_skip), net_wait=0|1 (sim_net_wait). Each line
  * is answered on the same connection, in order, with "ok LINE" or "error
  * LINE" once it has taken effect: an advance once the firmware has run
  * through the time. Lines after an advance wait for it, so "button=B
@@ -395,6 +395,11 @@ static bool control_apply(char *line, bool *quiet)
         long ms = strtol(val, &end, 10);
         ok = *val && !*end && ms >= 0 && ms <= 24L * 3600 * 1000;
         if (ok) sim_time_advance((uint32_t)ms);
+    } else if (!strcmp(key, "net_wait")) {
+        /* 0 while a test keeps a server silent on purpose: a fast-forward
+           doesn't wait for its answer (sim_net_wait). */
+        ok = !strcmp(val, "0") || !strcmp(val, "1");
+        if (ok) sim_net_wait(val[0] == '1');
     } else if (!strcmp(key, "skip")) {
         /* The clock jumps ahead at once, also under a call that never waits. */
         char *end;

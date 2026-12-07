@@ -79,6 +79,8 @@ task(function()
   local held = {}
   for i = 1, 3 do held[i] = assert(net.connect("127.0.0.1", $TP, { ca = CA })) end
   for i = 1, 3 do assert(held[i]:wait_connected()) end
+  R.held = true
+  while not GO do sleep(10) end
   R.kept = select(2, http.get("https://127.0.0.1:$TP/chunked", nil, { ca = CA }))
   R.other = select(2, http.get("https://127.0.0.1:$T2/chunked", nil, { ca = CA }))
   R.raw = both(net.connect("127.0.0.1", $TP, { ca = CA }))
@@ -355,7 +357,14 @@ pub fn run(t: &mut T) {
     let webtls2 = FakeOauth::start(Vec::new(), Some(cert.config.clone()));
     let socks = SOCKS_LUA.replace("$TP", &webtls.port.to_string()).replace("$T2", &webtls2.port.to_string());
     t.write("socks.lua", format!("CA = [[\n{}]]\n{socks}", cert.pem));
+    // The three connections held idle get no answer to the handshake's last
+    // word: made in real time, then not waited for (nothing else is asked
+    // then), and the rest fast-forwarded.
     t.e(&["put", &t.path("socks.lua"), "--run", "socks.lua"]);
+    t.until_real(10.0, |t| t.eval("R.held") == "true");
+    t.server_silent(true);
+    t.server_silent(false);
+    t.eval("GO = true");
     t.wait_lua(10.0, "R.done");
     let v = t.eval("R.kept, R.other");
     t.check(

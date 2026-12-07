@@ -61,7 +61,7 @@ pub fn run(t: &mut T) {
     let n1: u64 = t.eval("n").parse().unwrap_or(0);
     // loop() runs 30 times a second: a stalled main loop would lose calls
     let want = (DAY + 2000) * 30 / 1000;
-    let ok = done && n1 >= n0 + want * 9 / 10 && !t.e(&["info"]).contains("running: -");
+    let ok = done && n1 >= n0 + want * 9 / 10 && t.info("running") != "-";
     t.check(ok, "an app keeps running during a check", |_| {
         format!("check done {done}, loop calls {n0} -> {n1}, want about {want} more")
     });

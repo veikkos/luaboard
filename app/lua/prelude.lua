@@ -453,16 +453,19 @@ return function(now, dt)
     end
   end
   for c, subs in pairs(ble_subs) do
-    local more = false                    -- left queued for the next tick
+    -- Lost or closed: nothing more comes once what it sent before is out.
+    -- Asked first: what it sent is queued before it reads closed, so a
+    -- queue found empty after that is all of it.
+    local closed = c:status() == 'closed'
+    local empty = false                   -- (else the rest waits for the next tick)
     for _ = 1, 16 do
       local svc, chr, data = c:_notified()
-      if not svc then break end
+      if not svc then empty = true break end
       local fn = subs[svc .. '/' .. chr]
       if fn then fn(data, chr, svc) end
-      if sys._watchdog_low() then more = true break end
+      if sys._watchdog_low() then break end
     end
-    -- Lost or closed: nothing more comes once what it sent before is out.
-    if not more and c:status() == 'closed' then ble_subs[c] = nil end
+    if closed and empty then ble_subs[c] = nil end
   end
 
   local due = {}

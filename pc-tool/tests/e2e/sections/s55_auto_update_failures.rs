@@ -7,13 +7,13 @@ use std::fs;
 
 use super::market::{self, app_json};
 use super::ota::{failing, with_version};
-use super::s52_auto_update::{main_v, mark, said, since, unplug, updates_row};
+use super::s52_auto_update::{downloaded, main_v, mark, said, since, unplug, updates_row};
 use super::s53_auto_update_fw::checked;
 use super::update::bin_url;
 use crate::fakes::marketplace::FakeMarket;
 use crate::fakes::releases::{manifest, FakeReleases, MANIFEST, UPDATE_BIN};
 use crate::fakes::tls;
-use crate::harness::{ui, EXE, T};
+use crate::harness::{ui, EXE, RESTART_NOTICE_S, T};
 
 const FROM: &str = "v0.0.1";
 const RELEASE: &str = "v9.0.0";
@@ -76,7 +76,7 @@ pub fn run(t: &mut T) {
     let started = t.until(10.0, |t| since(t, m).contains("auto: start fw="));
     t.tap_at(160, 120);
     rel.resume();
-    let failed = started && t.until(30.0, |t| since(t, m).contains("auto: failed"));
+    let failed = started && downloaded(t, m) && t.until(10.0, |t| since(t, m).contains("auto: failed"));
     let back = failed && t.until(10.0, |t| t.info("running") == "hello/main.lua") && t.is("on");
     t.check(back, "the firmware fails: the device stays on, in the app", |t| {
         format!("started {started}, failed {failed}, running {}: {}", t.info("running"), said(&since(t, m)))
@@ -102,9 +102,10 @@ pub fn run(t: &mut T) {
     // The new firmware crashes in its first boot, the one that was to go
     // straight back off: the old firmware's boot after the rollback is an
     // ordinary one, which says so (and stays on).
-    let back = t.until(60.0, |t| t.info("ota") == "rolledback");
-    t.ctl(&["usb=1"]);
-    let said_so = back && t.until(10.0, |t| since(t, m).contains("toast the update kept crashing"));
+    let back = downloaded(t, m) && t.until(60.0, |t| t.info("ota") == "rolledback");
+    // The toast comes after the Restarted screen (a crash reset).
+    t.ctl(&["usb=1", &format!("advance={}", RESTART_NOTICE_S * 1000 + 500)]);
+    let said_so = back && since(t, m).contains("toast the update kept crashing");
     let log = since(t, m);
     let after = log.split("was rolled back").nth(1).unwrap_or("");
     let ok = found && log.contains(&format!("auto: start fw={BAD}")) && said_so;

@@ -138,6 +138,10 @@ static const char *make_room(size_t bytes, bool start)
 {
     if (s_qn >= SOUND_QUEUE_MAX || s_qbytes + bytes > SOUND_QUEUE_BYTES) return "sound queue full";
     if (!start) return NULL;
+    /* The output first: its start waits (the amplifier's reset), and a
+       player started before would wait as long for s_mu. */
+    bool was_off = s_state == S_OFF;
+    if (was_off && hw_audio_start() != ESP_OK) return "the speaker didn't start";
     if (!s_thread) {
         pthread_attr_t at;
         pthread_attr_init(&at);
@@ -148,9 +152,11 @@ static const char *make_room(size_t bytes, bool start)
         s_thread = pthread_create(&t, &at, player, NULL) == 0;
         if (s_thread) pthread_detach(t);
         pthread_attr_destroy(&at);
-        if (!s_thread) return "no sound thread";
+        if (!s_thread) {
+            if (was_off) hw_audio_stop();
+            return "no sound thread";
+        }
     }
-    if (s_state == S_OFF && hw_audio_start() != ESP_OK) return "the speaker didn't start";
     return NULL;
 }
 

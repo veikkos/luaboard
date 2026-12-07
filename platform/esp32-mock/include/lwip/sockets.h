@@ -77,11 +77,13 @@ ssize_t mock_lwip_recv(int s, void *buf, size_t len, int flags);
 ssize_t mock_lwip_sendto(int s, const void *buf, size_t len, int flags, const struct sockaddr *to, socklen_t tolen);
 ssize_t mock_lwip_recvfrom(int s, void *buf, size_t len, int flags, struct sockaddr *from, socklen_t *fromlen);
 int mock_lwip_accept(int s, struct sockaddr *addr, socklen_t *len);
+int mock_lwip_close(int s);
 #define send(s, b, n, f) mock_lwip_send((s), (b), (n), (f))
 #define recv(s, b, n, f) mock_lwip_recv((s), (b), (n), (f))
 #define sendto(s, b, n, f, a, l) mock_lwip_sendto((s), (b), (n), (f), (a), (l))
 #define recvfrom(s, b, n, f, a, l) mock_lwip_recvfrom((s), (b), (n), (f), (a), (l))
 #define accept(s, a, l) mock_lwip_accept((s), (a), (l))
+#define close(s) mock_lwip_close(s)
 #endif
 
 int mock_lwip_bind(int s, const struct sockaddr *name, socklen_t namelen);

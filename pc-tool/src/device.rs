@@ -182,11 +182,23 @@ impl std::fmt::Display for ErrReply {
 
 impl std::error::Error for ErrReply {}
 
+/// Is OK `reply` the answer to the PING with `token`? Each PING has its own,
+/// so a PONG that comes late, after another PING was sent, isn't taken for
+/// that one's (and the other's PONG then for the next command's reply).
+/// Older firmware answers a plain PONG, taken as before.
+fn is_pong(reply: &str, token: &str) -> bool {
+    reply == "PONG" || reply.strip_prefix("PONG ") == Some(token)
+}
+
 pub struct Device {
     port: Box<dyn Link>,
     rx: Vec<u8>,
     pub timeout: Duration,
     serial: u64,
+    /// The PINGs sent on this link: part of the next one's token.
+    pings: u64,
+    /// How long `sync` waits for a PONG before it PINGs again.
+    ping_wait: Duration,
 }
 
 impl Device {
@@ -199,7 +211,14 @@ impl Device {
     pub(crate) fn on(port: Box<dyn Link>) -> Device {
         static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let serial = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Device { port, rx: Vec::new(), timeout: Duration::from_secs(3), serial }
+        Device {
+            port,
+            rx: Vec::new(),
+            timeout: Duration::from_secs(3),
+            serial,
+            pings: 0,
+            ping_wait: Duration::from_millis(800),
+        }
     }
 
     /// Which open this is: a reconnect, to the same port too, is another.
@@ -218,8 +237,8 @@ impl Device {
         self.rx.clear();
         let mut bye: Option<String> = None;
         for _ in 0..3 {
-            self.send_line("PING")?;
-            let deadline = Instant::now() + Duration::from_millis(800);
+            let token = self.send_ping()?;
+            let deadline = Instant::now() + self.ping_wait;
             while Instant::now() < deadline {
                 let line = match self.read_line(Duration::from_millis(50)) {
                     Ok(line) => line,
@@ -231,7 +250,7 @@ impl Device {
                     }
                 };
                 match line.as_deref().map(Msg::parse) {
-                    Some(Msg::Ok(s)) if s == "PONG" => return Ok(()),
+                    Some(Msg::Ok(s)) if is_pong(&s, &token) => return Ok(()),
                     Some(Msg::Evt(s)) => {
                         if let Some(why) = s.strip_prefix("bye ") {
                             bye = Some(why.to_string());
@@ -242,6 +261,16 @@ impl Device {
             }
         }
         bail!("no answer to PING - is the firmware running and the baud rate right?")
+    }
+
+    /// Send a PING with a token of its own; the token. It names the process
+    /// and the open too: a PONG still on its way to an earlier one (killed,
+    /// or given up on by a reconnect) isn't taken for this one's.
+    fn send_ping(&mut self) -> Result<String> {
+        self.pings += 1;
+        let token = format!("p{}-{}-{}", std::process::id(), self.serial, self.pings);
+        self.send_line(&format!("PING {token}"))?;
+        Ok(token)
     }
 
     /// Read whatever comes within `wait` (at least a millisecond's).
@@ -355,12 +384,12 @@ impl Device {
     /// own. A device that doesn't answer even then is a dead link (an I/O
     /// error, so the studio reconnects).
     fn resync(&mut self, on_async: &mut dyn FnMut(Msg)) -> Result<()> {
-        self.send_line("PING")?;
+        let token = self.send_ping()?;
         let end = Instant::now() + LUA_CALL_TIMEOUT;
         while Instant::now() < end {
             let Some(line) = self.read_line(Duration::from_millis(100))? else { continue };
             match Msg::parse(&line) {
-                Msg::Ok(s) if s == "PONG" => return Ok(()),
+                Msg::Ok(s) if is_pong(&s, &token) => return Ok(()),
                 m if m.is_async() => on_async(m),
                 _ => {}
             }
@@ -728,9 +757,15 @@ impl Device {
 
     /// The pending browser-login request of the running script, if any.
     pub fn browser_pending(&mut self, a: &mut dyn FnMut(Msg)) -> Result<Option<login::Request>> {
-        let (r, _) = self.command("BROWSER", a)?;
-        let r = r.strip_prefix("BROWSER ").unwrap_or(&r);
-        Ok(if r == "none" { None } else { login::Request::parse(r) })
+        let (reply, _) = self.command("BROWSER", a)?;
+        match reply.strip_prefix("BROWSER ") {
+            Some("none") => Ok(None),
+            Some(r) => match login::Request::parse(r) {
+                Some(req) => Ok(Some(req)),
+                None => bail!("unexpected reply to BROWSER: {reply}"),
+            },
+            None => bail!("unexpected reply to BROWSER: {reply}"),
+        }
     }
 
     /// Answer a browser-login request with the redirect's query string.
@@ -889,8 +924,10 @@ mod tests {
                 if let Some(r) = self.replies.pop_front() {
                     self.rx.extend_from_slice(r.as_bytes()); // the previous command's reply
                 }
-                if self.line == b"PING" {
-                    self.rx.extend_from_slice(b"OK PONG\n");
+                if let Some(token) = self.line.strip_prefix(b"PING") {
+                    self.rx.extend_from_slice(b"OK PONG");
+                    self.rx.extend_from_slice(token);
+                    self.rx.push(b'\n');
                 }
                 self.line.clear();
             }
@@ -911,6 +948,74 @@ mod tests {
         // The 42 came after the resync PING and was dropped with everything
         // up to the PONG; the next command gets its own reply.
         assert_eq!(dev.command("PING", &mut a).unwrap().0, "PONG");
+    }
+
+    /// A device that answers each PING only after the CLI has given up on
+    /// it and sent the next: the first PONG comes after the second PING.
+    struct SlowPong {
+        rx: Vec<u8>,
+        line: Vec<u8>,
+        pings: Vec<Vec<u8>>,
+    }
+
+    impl Read for SlowPong {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.rx.len().min(buf.len());
+            buf[..n].copy_from_slice(&self.rx[..n]);
+            self.rx.drain(..n);
+            if n == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(n)
+        }
+    }
+
+    impl Link for SlowPong {
+        fn set_wait(&mut self, _wait: Duration) {}
+    }
+
+    impl Write for SlowPong {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            for &b in buf {
+                if b != b'\n' {
+                    self.line.push(b);
+                    continue;
+                }
+                let line = std::mem::take(&mut self.line);
+                if let Some(token) = line.strip_prefix(b"PING") {
+                    self.pings.push(token.to_vec());
+                    if self.pings.len() == 2 {
+                        for t in &self.pings {
+                            self.rx.extend_from_slice(b"OK PONG");
+                            self.rx.extend_from_slice(t);
+                            self.rx.push(b'\n');
+                        }
+                    }
+                } else if line == b"INFO" {
+                    self.rx.extend_from_slice(b"OK fw=luaboard\n");
+                }
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_late_pong_is_not_read_as_the_next_reply() {
+        let mut dev = Device::on(Box::new(SlowPong { rx: Vec::new(), line: Vec::new(), pings: Vec::new() }));
+        dev.ping_wait = Duration::from_millis(20);
+        dev.sync().unwrap();
+        let mut a = |_m: Msg| {};
+        assert_eq!(dev.command("INFO", &mut a).unwrap().0, "fw=luaboard");
+    }
+
+    #[test]
+    fn each_open_pings_with_its_own_tokens() {
+        let mut a = Device::on(Box::new(SlowPong { rx: Vec::new(), line: Vec::new(), pings: Vec::new() }));
+        let mut b = Device::on(Box::new(SlowPong { rx: Vec::new(), line: Vec::new(), pings: Vec::new() }));
+        assert_ne!(a.send_ping().unwrap(), b.send_ping().unwrap());
     }
 
     /// A device whose data comes a little at a time: `chunk` bytes per

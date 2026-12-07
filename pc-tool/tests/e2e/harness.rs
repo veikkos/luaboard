@@ -520,6 +520,7 @@ impl T {
         assert!(self.sim.is_none(), "boot: the simulator is already running");
         let t0 = Instant::now();
         let _ = fs::remove_file(self.work.join("sim.out"));
+        self.sim_notes();
         let time = E2E_TIME.to_string();
         let mut args: Vec<String> = vec![
             "--headless".into(),
@@ -574,14 +575,15 @@ impl T {
         };
         self.sh.add_pid(child.id());
         // The control channel: a TCP port on 127.0.0.1, printed as
-        // "Control: 127.0.0.1:N" once the serial link is there too.
+        // "Control: 127.0.0.1:N", then where the serial link is.
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut port = None;
         while Instant::now() < deadline {
-            port = self
-                .read("sim.out")
+            let out = self.read("sim.out");
+            port = out
                 .lines()
-                .find_map(|l| l.strip_prefix("Control:")?.trim().strip_prefix("127.0.0.1:")?.parse::<u16>().ok());
+                .find_map(|l| l.strip_prefix("Control:")?.trim().strip_prefix("127.0.0.1:")?.parse::<u16>().ok())
+                .filter(|_| out.contains("Serial port:"));
             if port.is_some() {
                 break;
             }
@@ -597,6 +599,16 @@ impl T {
                 self.read("sim.err")
             )
         };
+        // The serial link is this simulator's ("Serial port: ... (link:
+        // <tty>)"). Without it the path is a leftover link that may point
+        // at a pseudo-terminal another section's simulator has by now.
+        #[cfg(unix)]
+        if !self.read("sim.out").contains(&format!("(link: {})", self.tty)) {
+            let mut child = child;
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the simulator didn't make its serial link: {}", self.read("sim.err").trim());
+        }
         let (ctl, acks) = ctl_connect(port);
         self.sim = Some(Sim { child, ctl, acks, ctl_port: port });
         // The boot's own fast-forward (SIM_BOOT_ADVANCE) is over when this is answered.
@@ -796,6 +808,14 @@ impl T {
     /// time, and the device's timeout for it would run out first.
     pub fn advance(&mut self, ms: u64) {
         self.ctl(&[&format!("advance={ms}")]);
+    }
+
+    /// The test keeps a server from answering (a held file, a silent
+    /// broker, connections left idle): meanwhile a fast-forward doesn't wait
+    /// for answers (net_wait=0). It would wait a second for each, the time a
+    /// slow computer may take to answer.
+    pub fn server_silent(&mut self, on: bool) {
+        self.ctl(&[if on { "net_wait=0" } else { "net_wait=1" }]);
     }
 
     /// Hold a touch button for 150 ms, release it, and give the firmware 250 ms
@@ -1039,9 +1059,9 @@ impl T {
 
     /// Protocol lines in one write, as they are (luaboard raw), and the reply
     /// lines (OK/ERR, not LOG/EVT), one per line. It ends when there is a
-    /// reply for every line (the pixels after an FB reply included); a line
-    /// the device doesn't answer costs the half second the CLI then waits for
-    /// the link to go quiet.
+    /// reply for every line (the pixels after an FB reply included), however
+    /// long a busy computer takes: every line gets one, and a reply left
+    /// behind would be read by the next call as its own.
     pub fn raw(&self, lines: &[&str]) -> String {
         let mut input = String::new();
         for l in lines {
@@ -1050,7 +1070,7 @@ impl T {
         }
         let t0 = Instant::now();
         let mut child = Command::new(&self.cli)
-            .args(["-p", &self.tty, "--linger", "0.5", "raw"])
+            .args(["-p", &self.tty, "--linger", "0", "raw"])
             .env("LUABOARD_KEYS", &self.keys)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1058,7 +1078,7 @@ impl T {
             .spawn()
             .unwrap();
         self.sh.add_pid(child.id());
-        let mut stdin = child.stdin.take();
+        let mut stdin = child.stdin.take(); // (kept open: the CLI ends when it's closed)
         if let Some(s) = stdin.as_mut() {
             let _ = s.write_all(input.as_bytes()).and_then(|_| s.flush());
         }
@@ -1080,11 +1100,11 @@ impl T {
             }
             match rx.recv_timeout(Duration::from_millis(500)) {
                 Ok(chunk) => out.extend_from_slice(&chunk),
-                Err(mpsc::RecvTimeoutError::Timeout) if stdin.is_some() => stdin = None, // the CLI ends once it's quiet
                 Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() - t0 < CLI_LIMIT => {}
                 Err(_) => break raw_replies(&out).0,
             }
         };
+        drop(stdin);
         let _ = child.kill();
         let _ = child.wait();
         self.sh.remove_pid(child.id());
@@ -1225,6 +1245,17 @@ impl T {
     }
 }
 
+impl T {
+    /// The simulator's notes that a fast-forward waited out its limit for a
+    /// server or a thread (mock_core.c HOLD_US): a slow computer, or a
+    /// server kept silent without `server_silent`. Shown, not failed.
+    fn sim_notes(&self) {
+        for l in self.read("sim.err").lines().filter(|l| l.contains("a fast-forward waited")) {
+            self.say(&format!("  [{l}]"));
+        }
+    }
+}
+
 impl Drop for T {
     fn drop(&mut self) {
         for mut c in self.bg.drain(..) {
@@ -1235,6 +1266,7 @@ impl Drop for T {
             let _ = s.child.kill();
             let _ = s.child.wait();
         }
+        self.sim_notes();
         if self.failed() && std::env::var_os("E2E_KEEP").is_some() {
             self.say(&format!("  (work folder kept: {})", self.work.display()));
         } else {

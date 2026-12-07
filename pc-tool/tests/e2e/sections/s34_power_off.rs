@@ -8,10 +8,6 @@ print("offtest", BOOT)
 function loop() end
 "#;
 
-fn running(t: &T) -> String {
-    t.e(&["info"]).lines().find_map(|l| l.trim().strip_prefix("running:")).unwrap_or("").trim().to_string()
-}
-
 pub fn run(t: &mut T) {
     t.say("== off on battery: sys.off, the timed wake-up, the boot reason");
     t.wipe();
@@ -56,12 +52,12 @@ pub fn run(t: &mut T) {
     t.check((540..600).contains(&dt), "about 541 s went by", |_| format!("seconds since sys.off: {dt}"));
 
     t.say("   coming back: the app that turned it off, then the power key into the menu");
-    let ok = running(t) == "offtest/main.lua" && t.eval("BOOT") == "timer";
+    let ok = t.info("running") == "offtest/main.lua" && t.eval("BOOT") == "timer";
     t.check(ok, "the app that turned it off is running again", |t| {
-        format!("running {}, BOOT {}", running(t), t.eval("BOOT"))
+        format!("running {}, BOOT {}", t.info("running"), t.eval("BOOT"))
     });
     t.ctl(&["power=short", "advance=300"]); // home
-    let home = running(t) == "-";
+    let home = t.info("running") == "-";
     t.eval("sys.off()"); // from the menu: no app to come back to
     let ok = t.until(2.0, |t| t.read("sim.err").contains("off wake=none by=app"));
     let off = t.wait_off();
@@ -73,9 +69,9 @@ pub fn run(t: &mut T) {
     t.check(still, "an hour later it is still off", |_| "on by itself".into());
     t.ctl(&["power=short"]);
     let ok = t.until(3.0, |t| t.eval("sys.info().boot") == "power");
-    let menu = running(t) == "-";
+    let menu = t.info("running") == "-";
     t.check(ok && menu, "the power key turns it on, into the menu", |t| {
-        format!("boot {}, running {}", t.eval("sys.info().boot"), running(t))
+        format!("boot {}, running {}", t.eval("sys.info().boot"), t.info("running"))
     });
     t.stop();
 

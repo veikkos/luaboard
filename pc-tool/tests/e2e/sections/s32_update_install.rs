@@ -52,14 +52,17 @@ fn install(t: &mut T) {
     t.tap_at(INSTALL.0, INSTALL.1);
 }
 
-/// The download (real time) is over, then the reboot (the device's time):
-/// running the other slot.
+/// The download is over, then the reboot (the device's time): running the
+/// other slot. The download comes from a server on this computer in real
+/// time and is waited for so: `until` runs the device's clock at 20 times
+/// real time, and a busy computer can keep the server from sending for
+/// longer than the device's 15 s for a stalled download, divided by 20.
 fn booted_into(t: &mut T, slot: &str) -> bool {
     let over = |t: &T| {
         let log = t.read("sim.err");
         log.contains("update: installed") || log.contains("update: install failed")
     };
-    t.until(30.0, over) && t.until_sim(5.0, |t| info(t, "slot") == slot)
+    t.until_real(30.0, over) && t.until_sim(5.0, |t| info(t, "slot") == slot)
 }
 
 pub fn run(t: &mut T) {
@@ -95,7 +98,7 @@ pub fn run(t: &mut T) {
     let found = offered(t, &url);
     let raw = events(t);
     install(t);
-    t.until(30.0, |_| !evt(&raw, "ota failed").is_empty());
+    t.until_real(30.0, |_| !evt(&raw, "ota failed").is_empty()); // (a download, in real time: booted_into)
     let failed = evt(&raw, "ota failed");
     raw.finish();
     let ok = found && failed == "ota failed damaged image" && info(t, "slot") == "ota_0" && t.wait_lua(2.0, MENU_PX);
@@ -108,7 +111,7 @@ pub fn run(t: &mut T) {
     let found = offered(t, &url);
     let raw = events(t);
     install(t);
-    t.until(30.0, |_| !evt(&raw, "ota failed").is_empty());
+    t.until_real(30.0, |_| !evt(&raw, "ota failed").is_empty()); // (a download, in real time: booted_into)
     let (failed, full) = (evt(&raw, "ota failed"), evt(&raw, "update install-failed"));
     raw.finish();
     let ok = found && failed == "ota failed download cut short" && info(t, "slot") == "ota_0" && t.eval("1+1") == "2";

@@ -47,6 +47,7 @@ instead of waiting it out (`harness.rs`):
 | `t.until_net(secs, cond)` | `until_sim` with a real 5 ms between the steps: for what a fake server has a part in |
 | `t.press(b)`, `t.press_for(b, ms)`, `t.tap_at(x, y)` | Hold a button (default 150 ms) or touch the screen, in device time |
 | `t.ctl(&[lines])` | Any simulator control line (`battery=55`, `power=short`, ...), waited for |
+| `t.server_silent(on)` | A server the test keeps from answering: a fast-forward doesn't wait for it |
 | `t.is(state)` | Is the board `"on"`, `"off"` (powered down) or `"light"` (asleep with light sleep allowed)? |
 | `t.wait_off()` | Wait (up to 2 s) for the board to have powered down, after the firmware said it would |
 | `t.ask(line)` | Any question on the control channel (`is=off`, `pwm=8:1000:250`): true for yes |
@@ -57,10 +58,20 @@ instead of waiting it out (`harness.rs`):
 | `t.shot(name)` | The simulator's LCD as a picture (the simulator writes it, but the CLI's `screenshot` sends the frame over the serial link) |
 | `t.check(cond, ok, bad)` | Count a check. The failure message is made only when it fails |
 
-A fast-forward waits for a fake server's answer to what the device sent,
-but not for the rest of an answer that comes in pieces, and not for a
-server that speaks first. Where the device's timeout for a server matters,
-wait with `until` or `until_net`, which leave the server real time.
+A fast-forward waits for a fake server's answer to what the device sent
+(up to a second of real time, which a slow computer may need), but not for
+the rest of an answer that comes in pieces, and not for a server that
+speaks first. Where a test keeps a server from answering on purpose (a held
+file, a silent broker, a connection left idle) it says so with
+`t.server_silent(true)` and `false` after: else each fast-forward meanwhile
+waits out that second, and the simulator notes it in its log (shown with the
+section's checks). It stops the waiting for every server, so keep anything
+answered out of that window: turn it on once the held request has come in,
+or, where a script only talks to servers here, wait for it with
+`until_real` instead. A download, an answer in pieces from a server on this
+computer, runs in real time: wait for it with `until_real`. `until` runs the
+device's clock at 20 times real time, and a busy computer can keep the
+server from sending for longer than the device's timeout, divided by 20.
 
 A section should take well under a second. `E2E_TIMES=1` shows where one's
 time goes. What costs real time: starting the CLI (5 ms and more each, far

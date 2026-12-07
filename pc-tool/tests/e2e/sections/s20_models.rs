@@ -27,9 +27,9 @@ pub fn run(t: &mut T) {
     t.check(ok, "the SE's menu has the hints for its buttons", |_| "no button hints on the SE".into());
     let hello = t.root.join("marketplace/hello/main.lua").to_string_lossy().into_owned();
     t.e(&["put", &hello, "--run", "main.lua"]);
-    t.until(2.0, |t| t.e(&["info"]).contains("running: hello/main.lua"));
+    t.until(2.0, |t| t.info("running") == "hello/main.lua");
     t.ctl(&["power=short"]);
-    let ok = t.until(2.0, |t| t.e(&["info"]).contains("running: -") && t.eval(MENU_PX) == "true");
+    let ok = t.until(2.0, |t| t.info("running") == "-" && t.eval(MENU_PX) == "true");
     t.check(ok, "power key leaves a running app", |t| format!("power key: {}", line_with(&t.e(&["info"]), "running")));
     t.stop();
 

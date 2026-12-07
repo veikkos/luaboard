@@ -122,8 +122,10 @@ pub fn run(t: &mut T) {
     t.eval("W() C(30000)");
     t.advance(500);
     let waiting = t.eval("return S:status()");
-    t.ctl(&["wifi=1", "advance=16000"]); // (past Wi-Fi's back-off between tries)
-    let ok = t.until_sim(2.0, |t| t.eval("return R.w") == "true wifi");
+    // Wi-Fi back (past its back-off between tries): wait_online wakes, and
+    // the connection's answer comes a pass or more after.
+    t.ctl(&["wifi=1", "advance=16000"]);
+    let ok = t.until_sim(2.0, |t| t.eval("return R.w") == "true wifi" && t.eval("return R.c") != "nil");
     let v = events(t);
     t.check(ok && v.ends_with("online:wifi(true wifi)"), "wait_online wakes when the AP is back", |t| {
         format!("R.w {}, events {v}", t.eval("return R.w"))
@@ -135,8 +137,10 @@ pub fn run(t: &mut T) {
         |_| format!("while away: {waiting}, then: {c}"),
     );
 
+    t.server_silent(true);
     t.eval("C(300, { tls = true })"); // (connected, but the TLS handshake gets no answer)
     t.advance(1000);
+    t.server_silent(false);
     let v = t.eval("return R.c");
     t.check(v.ends_with(": timeout"), "online and unanswered still says timeout", |_| format!("got: {v}"));
 

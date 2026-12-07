@@ -25,7 +25,17 @@ pub fn run(t: &mut T) {
                 s.spawn(move || example(&mut ex, dir))
             })
             .collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("crashed".into()))).collect()
+        handles
+            .into_iter()
+            .zip(&dirs)
+            .map(|(h, dir)| {
+                h.join().unwrap_or_else(|e| {
+                    let why =
+                        e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+                    Err(format!("{}: {}", dir.file_name().unwrap().to_string_lossy(), why.unwrap_or_default()))
+                })
+            })
+            .collect()
     });
     for r in results {
         match r {

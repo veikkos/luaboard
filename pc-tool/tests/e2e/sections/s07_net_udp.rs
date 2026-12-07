@@ -3,11 +3,18 @@
 use std::net::UdpSocket;
 use std::time::Duration;
 
-use crate::harness::T;
+use crate::harness::{free_port, T};
 
-/// A UDP port on this computer that is free right now.
+/// A UDP port on this computer that is free right now, one free_port gives
+/// (not one the system picks: let go, it can hand that out to anyone
+/// before the device binds it).
 fn free_udp_port() -> u16 {
-    UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    loop {
+        let port = free_port();
+        if UdpSocket::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 pub fn run(t: &mut T) {
@@ -114,7 +121,7 @@ pub fn run(t: &mut T) {
         )
     });
     let again = t.e(&["run", "udp"]);
-    t.until(2.0, |t| t.e(&["info"]).contains("running: udp/main.lua"));
+    t.until(2.0, |t| t.info("running") == "udp/main.lua");
     let ok = many.starts_with("3\ttoo many UDP sockets (max 4)")
         && first.contains("RUNNING")
         && again.contains("RUNNING")

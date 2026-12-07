@@ -269,7 +269,9 @@ the first free name of `esp32-sim`, `esp32-sim-2` ... `esp32-sim-16`:
 `/tmp/esp32-sim...` or `\\.\pipe\esp32-sim...`. So several run side by
 side, and the studio and the CLI find them all (`luaboard ports`). Without
 `-p` or `LUABOARD_PORT` they take the lowest one; `-p /tmp/esp32-sim-2`
-picks another.
+picks another. A name given with `--link` that another simulator still has
+is waited for up to 2 s (one just closed or killed lets go of it a moment
+later); after that the simulator runs without a link and says so.
 
 The port loses bytes as the chip's does. A packet from the PC waits in a
 64-byte FIFO, and ESP-IDF's driver, if its receive interrupt is left on,
@@ -301,8 +303,10 @@ The control channel (`--control PORT`, one client at a time) takes the
 (the LCD as it is now, written between two passes of the firmware's loop),
 `quit=1` (power off), `link=HEX` (bytes as if the computer sent them on the
 USB link, read before what the link brings: with the clock standing, where
-bytes from another program could come late on a busy computer; tests) and
-questions, answered `ok` for yes and `error` for no:
+bytes from another program could come late on a busy computer; tests),
+`net_wait=0|1` (whether `advance` waits up to a second of real time for a
+server's answer to what the firmware sent; on by default, off while a test
+keeps a server silent) and questions, answered `ok` for yes and `error` for no:
 
 | Question | Asks |
 |---|---|

@@ -781,7 +781,14 @@ static void cmd_eval(char *code)
     else reply_err("%s", out);
 }
 
-static void cmd_ping(char *args) { reply_ok("PONG"); }
+/* PING [token]: the token comes back with the PONG, so a PC that sent
+   another PING before the first one's answer came knows which is which. */
+static void cmd_ping(char *args)
+{
+    const char *token = next_word(&args);
+    if (*token) reply_ok("PONG %s", token);
+    else reply_ok("PONG");
+}
 
 /* RM <app>/<file> */
 static void cmd_rm(char *args)

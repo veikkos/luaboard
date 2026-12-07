@@ -32,11 +32,22 @@
 #undef sendto
 #undef recvfrom
 #undef accept
+#undef close
+
+/* A socket the firmware closes isn't waited for any more: its number can
+   come back at once as another socket's, maybe one nobody answers. */
+int mock_lwip_close(int s)
+{
+    sim_net_forget(s);
+    return close(s);
+}
 
 ssize_t mock_lwip_send(int s, const void *buf, size_t len, int flags)
 {
     ssize_t n = send(s, buf, len, flags);
-    if (n > 0) sim_net_sent(s);
+    int e = errno;
+    if (len > 0 && (n >= 0 || e == EAGAIN || e == EWOULDBLOCK)) sim_net_sent(s, n == (ssize_t)len);
+    errno = e;
     return n;
 }
 
@@ -57,7 +68,7 @@ ssize_t mock_lwip_sendto(int s, const void *buf, size_t len, int flags, const st
     ssize_t n = sendto(s, buf, len, flags, to, tolen);
     if (n >= 0) {
         sim_net_client(s);
-        sim_net_sent(s);
+        sim_net_sent(s, true);
     }
     return n;
 }

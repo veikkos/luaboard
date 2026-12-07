@@ -25,7 +25,7 @@ task(function()
   local _, err2 = mqtt.connect("mqtt://127.0.0.1:1", {{}})
   R.nobroker = tostring(err2)
   local c = assert(mqtt.connect("mqtt://127.0.0.1:{bp}", {{ client_id = "dev1", username = "u", password = "p" }}))
-  assert(c:subscribe("dev1/cmd/#", function(topic, msg) c:publish("dev1/echo", topic .. "=" .. msg) end))
+  assert(c:subscribe("dev1/cmd/#", function(topic, msg) c:publish("dev1/echo", topic .. "=" .. msg, {{ qos = 1 }}) end))
   for i = 1, 3 do assert(c:publish("dev1/temp", tostring(20 + i), {{ qos = 1 }})) end
   R.published = true
   -- on_connect in the options is called for the first connection too;

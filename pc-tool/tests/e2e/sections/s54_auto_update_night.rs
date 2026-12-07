@@ -9,7 +9,7 @@ use std::fs;
 
 use super::market::{self, app_json, flash};
 use super::ota::with_version;
-use super::s52_auto_update::{in_order, mark, said, since, updates_row};
+use super::s52_auto_update::{downloaded, in_order, mark, said, since, updates_row};
 use super::update::bin_url;
 use crate::fakes::marketplace::FakeMarket;
 use crate::fakes::releases::{manifest, FakeReleases, MANIFEST, UPDATE_BIN};
@@ -129,7 +129,7 @@ pub fn run(t: &mut T) {
     t.e(&["run", "hello"]);
     let m = mark(t);
     let started = until_start(t, m, 45);
-    let rebooted = started && t.until(60.0, |t| since(t, m).contains("update: installed"));
+    let rebooted = started && downloaded(t, m) && since(t, m).contains("update: installed");
     let back = rebooted && t.until(10.0, |t| t.info("slot") == "ota_1" && t.info("running") == "hello/main.lua");
     let log = since(t, m);
     let start = format!("auto: start fw={RELEASE} apps=1");

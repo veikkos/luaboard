@@ -171,6 +171,10 @@ uint16_t sim_net_host_port(uint16_t fw_port);
 /** The firmware's connect() to this port on this computer is refused: the
  *  simulator's control channel isn't for apps. 0: none. */
 void sim_net_refuse_port(uint16_t host_port);
+/** Whether a fast-forward waits for the answer to what the firmware sent
+ *  on a connection it made (default: yes, a second at most). Off while a
+ *  test keeps a server silent on purpose (control line net_wait=0). */
+void sim_net_wait(bool on);
 
 /* ---- Bluetooth LE ------------------------------------------------------ */
 /* Simulated peripherals the firmware can scan for and connect to (NimBLE in

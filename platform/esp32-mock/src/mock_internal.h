@@ -36,7 +36,7 @@ int sim_cond_broadcast(pthread_cond_t *cond);
    answer to what was sent to have arrived, as on the chip, where a server
    answers in a tick or two and not after seconds of the chip's time. */
 void sim_net_client(int s);
-void sim_net_sent(int s);
+void sim_net_sent(int s, bool whole);
 /* `s` is a socket the firmware accepted or bound: no connection it made. */
 void sim_net_forget(int s);
 /** Whether a read of the PC link that doesn't wait should look at it now:

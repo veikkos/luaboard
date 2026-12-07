@@ -19,7 +19,7 @@ pub fn run(t: &mut T) {
     t.e(&["install", &live, "--run"]);
     t.write("live/main.lua", "v = 2\nfunction loop() end\n");
     t.e(&["install", &live]);
-    let ok = t.e(&["info"]).contains("running: live/main.lua") && t.eval("v") == "2";
+    let ok = t.info("running") == "live/main.lua" && t.eval("v") == "2";
     t.check(ok, "installing the running app restarts it with the new code", |t| {
         let running: Vec<String> = t.e(&["info"]).lines().filter(|l| l.contains("running")).map(String::from).collect();
         format!("install while running: v={}, {}", t.eval("v"), running.join("\n"))

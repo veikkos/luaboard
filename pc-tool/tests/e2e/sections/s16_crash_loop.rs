@@ -7,7 +7,7 @@ use crate::harness::{T, WINDOWS};
 const ORANGE_TOP: &str = "local c = disp.get(10, 1) return (c >> 16) > 200 and (c >> 8) & 255 > 140 and c & 255 < 100";
 
 fn running_t(t: &T) -> bool {
-    t.e(&["info"]).contains("running: t/main.lua")
+    t.info("running") == "t/main.lua"
 }
 
 /// SIGTERM is a clean power-off; a crash leaves its cause and stack trace
@@ -30,7 +30,7 @@ fn crash_record(t: &mut T) {
     t.boot();
     t.advance(1000); // (a crash in the first second of a boot waits 0.3 s before the next: no spinning crash loop)
     t.segv();
-    let ok = t.until(5.0, |t| t.e(&["info"]).contains("reset: panic"));
+    let ok = t.until(5.0, |t| t.info("reset") == "panic");
     t.check(ok, "a real crash restarts the chip", |t| format!("info: {}", t.e(&["info"])));
     let out = t.e(&["crash"]);
     let ok = out.contains("last crash: SIGSEGV") && out.lines().filter(|l| l.starts_with("   ")).count() >= 1;
@@ -75,7 +75,7 @@ pub fn run(t: &mut T) {
     let ok = t.eval(ORANGE_TOP) == "true";
     t.check(ok, "... and stays up for a while", |_| "gone before 10 s".into());
     t.advance(9500); // past its 10 s
-    let ok = t.until(3.0, |t| t.e(&["info"]).contains("running: -") && t.eval(ORANGE_TOP) == "false");
+    let ok = t.until(3.0, |t| t.info("running") == "-" && t.eval(ORANGE_TOP) == "false");
     t.check(ok, "autostart skipped after 3 crashed boots", |_| "crash loop not detected".into());
     t.stop();
     t.boot();
@@ -132,7 +132,7 @@ pub fn run(t: &mut T) {
         t.crash();
     }
     t.boot();
-    let ok = t.e(&["info"]).contains("running: -");
+    let ok = t.info("running") == "-";
     t.check(ok, "late crashes skip autostart too", |_| "late crash loop not detected".into());
     t.stop();
 

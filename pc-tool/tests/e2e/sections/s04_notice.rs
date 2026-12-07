@@ -60,7 +60,7 @@ pub fn run(t: &mut T) {
     });
     t.stop();
     t.boot(); // and without the finger it does start (so the check above means something)
-    let ok = t.until(2.0, |t| t.e(&["info"]).contains("running: t/main.lua"));
+    let ok = t.until(2.0, |t| t.info("running") == "t/main.lua");
     t.check(ok, "autostart without the finger", |t| {
         let info = t.e(&["info"]);
         format!("autostart: {}", info.replace('\n', " | "))

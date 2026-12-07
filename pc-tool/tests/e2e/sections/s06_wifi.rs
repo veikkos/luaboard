@@ -198,7 +198,7 @@ pub fn run(t: &mut T) {
     t.check(ok, "summer time rules (CEST in July)", |t| format!("CEST: {}", t.eval("sys.date(1783000000).hour")));
     let ok = t.e(&["tz", "X1"]).contains("not a POSIX TZ") && t.eval("sys.timezone()") == "CET-1CEST,M3.5.0,M10.5.0/3";
     t.check(ok, "device refuses a broken TZ string", |_| "bad tz accepted".into());
-    let ok = t.eval(r#"sys.date(0, "UTC").year"#) == "1970" && t.e(&["info"]).contains("time: 20");
+    let ok = t.eval(r#"sys.date(0, "UTC").year"#) == "1970" && t.info("time").starts_with("20");
     t.check(ok, "sys.date(t, \"UTC\"); INFO has the time", |_| "date utc / info time".into());
     // Into seconds: a date string, a table in the device's zone (CET now) or another one.
     const TIMES: &str = r#"table.concat({ sys.time("2026-11-15T12:30:00+02:00"),
@@ -287,6 +287,22 @@ pub fn run(t: &mut T) {
     t.check(ok, "unpair: the Wi-Fi link takes no commands, the key is forgotten", |t| {
         format!("pair off: {}", wi(t, w, &["eval", "3"]))
     });
+    // The link's port can't be had at boot nor when Wi-Fi joins (here: this
+    // program holds it): the device tries again. It gets another port for
+    // that (any free one), not this one let go: the system could give a
+    // port let go to someone else first.
+    t.stop();
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = held.local_addr().unwrap().port();
+    t.boot_with(&["--set", &format!("wifi_port={taken}")]);
+    let refused = t.wifi_up() && t.read("sim.err").contains("cannot listen on port 3333");
+    t.ctl(&["wifi_port=0", "advance=1100"]);
+    let w = format!("tcp://127.0.0.1:{}", t.wifi_port());
+    let ok = refused && wi(t, &w, &["eval", "3"]).contains("not paired");
+    t.check(ok, "a link port that can't be had at boot is tried again", |t| {
+        format!("refused at boot {refused}, then: {}", wi(t, &w, &["eval", "3"]))
+    });
+    drop(held);
     let ok = t.e(&["wifi", "off"]).contains("state: off");
     t.check(ok, "Wi-Fi off", |_| "wifi off".into());
     t.stop();

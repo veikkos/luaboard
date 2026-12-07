@@ -84,6 +84,7 @@ pub fn run(t: &mut T) {
     // finger lifting off Install once repainted that row over it).
     market.hold("stocks/app.json");
     market.hold("stocks/main.lua");
+    t.server_silent(true);
     t.tap_at(60, ui::row(0)); // Install
     let progress_bg = near((12, 18, 28), 6);
     let (top, bottom) = (ui::row_top(0) as usize, ui::row_top(1) as usize);
@@ -91,6 +92,7 @@ pub fn run(t: &mut T) {
     t.check(other == 0, "Install shows the progress screen alone", |_| format!("{other} pixels of the page"));
     market.release("stocks/app.json");
     market.release("stocks/main.lua");
+    t.server_silent(false);
     let ok = t.until(5.0, |t| t.read("sim.err").contains("apps: install stocks: ok"));
     t.check(ok && market::flash(t, "stocks/main.lua") == b"-- stocks", "Install installs it", |t| said(t));
     t.ctl(&["button=B", "advance=900", "button=-", "advance=300"]); // back to the store

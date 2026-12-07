@@ -108,25 +108,25 @@ pub fn run(t: &mut T) {
     let none = selected_rows(t, "boot.ppm", ui::HOME_ROWS);
     t.press("B");
     let first = selected_rows(t, "focus.ppm", ui::HOME_ROWS);
-    let ok = none.is_empty() && first == [0] && t.e(&["info"]).contains("running: -");
+    let ok = none.is_empty() && first == [0] && t.info("running") == "-";
     t.check(ok, "no row shows selected until a button is pressed; that press only shows the focus", |t| {
         format!("selected rows at boot {none:?}, after B {first:?}, {}", running(t))
     });
     t.press("B"); // first row: hello
-    let ok = t.until(3.0, |t| t.e(&["info"]).contains("running: hello/main.lua"));
+    let ok = t.until(3.0, |t| t.info("running") == "hello/main.lua");
     t.check(ok, "B opens the selected app", |t| format!("B didn't open: {}", running(t)));
     t.press_for("B", 1000); // hold B
-    let ok = t.e(&["info"]).contains("running: -") && t.eval(MENU_PX) == "true";
+    let ok = t.info("running") == "-" && t.eval(MENU_PX) == "true";
     t.check(ok, "holding B goes back to the menu", |t| format!("long B: {}", running(t)));
     t.press("C"); // down to paint, open
     t.press("B");
-    let ok = t.e(&["info"]).contains("running: paint/main.lua");
+    let ok = t.info("running") == "paint/main.lua";
     t.check(ok, "C moves down the list", |t| format!("C: {}", running(t)));
     t.press("B");
-    let ok = t.e(&["info"]).contains("running: paint/main.lua");
+    let ok = t.info("running") == "paint/main.lua";
     t.check(ok, "a short B goes to the app, not the menu", |_| "short B left the app".into());
     t.eval("sys.exit()");
-    let ok = t.until(2.0, |t| t.e(&["info"]).contains("running: -") && t.eval(MENU_PX) == "true");
+    let ok = t.until(2.0, |t| t.info("running") == "-" && t.eval(MENU_PX) == "true");
     t.check(ok, "sys.exit() returns to the menu", |_| "sys.exit".into());
     t.write("ev.lua", EV_LUA);
     t.ctl(&["button=A", "advance=100"]); // held in the menu while the app starts
@@ -275,7 +275,7 @@ pub fn run(t: &mut T) {
     let v = t.eval("evs()");
     t.check(v.is_empty(), "a held B isn't the app's", |_| format!("held B: {v}"));
     t.ctl(&["advance=400", "button=-", "advance=300"]);
-    let ok = t.e(&["info"]).contains("running: -");
+    let ok = t.info("running") == "-";
     t.check(ok, "holding B leaves the app", |t| format!("hold B: {}", running(t)));
     t.e(&["uninstall", "ev"]);
 
@@ -293,7 +293,7 @@ pub fn run(t: &mut T) {
     t.check(ok, "a held row stays pressed", |t| format!("held row: {}", t.eval(&format!("disp.get(6, {SETTINGS})"))));
     t.ctl(&["touch=-", "advance=250"]); // ... and let go: it opens, like a tap
     t.tap_at(256, row(0)); // in Settings: the bar (at home this would open hello)
-    let ok = t.eval("disp.brightness()") == "100" && t.e(&["info"]).contains("running: -");
+    let ok = t.eval("disp.brightness()") == "100" && t.info("running") == "-";
     t.check(ok, "letting go of a held row acts like a tap", |t| {
         format!("hold-up: {} {}", t.eval("disp.brightness()"), running(t))
     });
@@ -316,16 +316,16 @@ pub fn run(t: &mut T) {
     );
     t.press("C"); // C moves to paint, B opens it
     t.press("B");
-    let ok = t.e(&["info"]).contains("running: paint/main.lua");
+    let ok = t.info("running") == "paint/main.lua";
     t.check(ok, "holding an app opens its options; Back by touch", |t| format!("hold app: {}", running(t)));
     // How an app is left decides the focus too: none after the power key, though B opened the app ...
     t.ctl(&["power=short", "advance=300"]);
-    t.until(2.0, |t| t.e(&["info"]).contains("running: -"));
+    t.until(2.0, |t| t.info("running") == "-");
     let power = selected_rows(t, "left_power.ppm", ui::HOME_ROWS);
     t.tap_at(60, row(1)); // ... and on the app after B held, though a tap opened it
-    t.until(2.0, |t| t.e(&["info"]).contains("running: paint/main.lua"));
+    t.until(2.0, |t| t.info("running") == "paint/main.lua");
     t.press_for("B", 1000);
-    t.until(2.0, |t| t.e(&["info"]).contains("running: -"));
+    t.until(2.0, |t| t.info("running") == "-");
     let held = selected_rows(t, "left_b.ppm", ui::HOME_ROWS);
     t.check(
         power.is_empty() && held == [1],
@@ -335,7 +335,7 @@ pub fn run(t: &mut T) {
     t.write("boom.lua", "error(\"boom\")\n");
     t.e(&["put", &t.path("boom.lua"), "--app", "boom", "--run", "boom.lua"]);
     hold_at(t, 160, 120);
-    let ok = t.until_sim(2.0, |t| t.eval(MENU_PX) == "true" && t.e(&["info"]).contains("running: -"));
+    let ok = t.until_sim(2.0, |t| t.eval(MENU_PX) == "true" && t.info("running") == "-");
     t.check(ok, "holding the error screen goes back to the menu", |_| "error screen hold".into());
     t.e(&["uninstall", "boom"]);
     t.tap_at(60, SETTINGS); // tap Settings (bottom row)
@@ -480,7 +480,7 @@ pub fn run(t: &mut T) {
     for _ in 0..10 {
         t.press("C");
     }
-    let ok = !t.read("sim.err").contains("crash") && t.e(&["info"]).contains("running: -");
+    let ok = !t.read("sim.err").contains("crash") && t.info("running") == "-";
     t.check(ok, "the buttons walk Settings down to Back", |t| format!("walk to Back: {}", t.read("sim.err")));
     t.press("B");
     let ok = t.eval(MENU_PX) == "true" && !t.read("sim.err").contains("crash");
@@ -564,7 +564,7 @@ pub fn run(t: &mut T) {
     t.check(ok, "autostart set", |_| "autorun paint".into());
     t.stop();
     t.boot();
-    let ok = t.e(&["info"]).contains("running: paint/main.lua");
+    let ok = t.until_sim(2.0, |t| t.info("running") == "paint/main.lua");
     t.check(ok, "autostart app runs at boot", |t| format!("autostart: {}", running(t)));
     let ok = t.eval("disp.brightness()") == "60";
     t.check(ok, "brightness kept across a reboot", |_| "brightness after reboot".into());
@@ -592,7 +592,7 @@ pub fn run(t: &mut T) {
     };
     drag(t, y0, -1);
     t.tap_at(60, row(0)); // the first row shown: 3 rows down the list
-    let ok = t.e(&["info"]).contains("running: list3/");
+    let ok = t.info("running").starts_with("list3/");
     t.check(ok, "dragging a list scrolls it a row per row height", |t| format!("list drag: {}", running(t)));
     t.e(&["stop"]);
     t.until_sim(2.0, |t| t.eval(MENU_PX) == "true");
@@ -614,7 +614,7 @@ pub fn run(t: &mut T) {
     t.press("C"); // the focus: on the first row shown, the list stays
     let top = selected_rows(t, "top.ppm", ui::HOME_ROWS);
     t.press("B");
-    let ok = top == [0] && t.e(&["info"]).contains("running: list3/");
+    let ok = top == [0] && t.info("running").starts_with("list3/");
     t.check(ok, "... or on the first row shown when its own was dragged away, without moving the list", |t| {
         format!("selected rows: {top:?}, {}", running(t))
     });

@@ -69,13 +69,15 @@ end)
     let shown: String = order.iter().map(|v| format!("{v} ")).collect();
     t.check(sorted == order, "queued messages kept their order", |_| format!("order: {shown}"));
     b2.set_silent(true); // half-dead broker: TCP open, silent
-                         // (keepalive 2 s, then its 5 s for the answer: the broker here, run in
-                         // real time, gets a real quarter second for each answer at until_net's pace)
+    t.server_silent(true);
+    // (keepalive 2 s, then its 5 s for the answer: the broker here, run in
+    // real time, gets a real quarter second for each answer at until_net's pace)
     let ok = t.until_net(10.0, |t| t.read("q.mon").contains("keepalive timeout"));
     t.check(ok, "silent broker detected (keepalive)", |t| {
         format!("silent broker not detected; the monitor read: {} / device: {}", t.read("q.mon"), t.read("sim.err"))
     });
     b2.set_silent(false);
+    t.server_silent(false);
     t.crash();
     let ok = t.until(3.0, |_| log2.has("WILL dev1 dev1/status offline"));
     t.check(ok, "last will published when the device dies", |_| format!("no will: {}", log2.tail(3)));
@@ -125,7 +127,7 @@ function loop() end
     t.e(&["put", &t.path("q3.lua"), "--run", "q3.lua"]);
     t.wait_lua(3.0, "R ~= nil");
     let r = t.eval("R");
-    let ok = r == "bad PUBLISH from the broker" && !t.e(&["info"]).contains("running: -");
+    let ok = r == "bad PUBLISH from the broker" && t.info("running") != "-";
     t.check(ok, "a malformed packet closes the connection, the app goes on", |t| {
         format!("R: {r}; info: {}", t.e(&["info"]))
     });

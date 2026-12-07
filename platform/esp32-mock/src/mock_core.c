@@ -1,7 +1,10 @@
 /* ESP32 mock platform - errors, logging, time, FreeRTOS delay, heap. */
 #ifndef _WIN32
 #include <errno.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <poll.h>
+#include <sys/socket.h>
 #endif
 #include <pthread.h>
 #include <stdarg.h>
@@ -127,14 +130,14 @@ static void busy_charge(void)
     pthread_mutex_unlock(&s_tlock);
 }
 
+/* The clock as it reads now. */
+static int64_t clock_read(void) { return atomic_load(&s_held) ? atomic_load(&s_held_us) : clock_now_us(); }
+
 int64_t esp_timer_get_time(void)
 {
     if (!atomic_load(&s_boot_set)) sim_time_init();
-    if (atomic_load(&s_held)) {
-        if (atomic_load(&s_ff_on) && on_fw_thread()) busy_charge();
-        return atomic_load(&s_held_us);
-    }
-    return clock_now_us();
+    if (atomic_load(&s_held) && atomic_load(&s_ff_on) && on_fw_thread()) busy_charge();
+    return clock_read();
 }
 
 static void release_locked(void)
@@ -311,15 +314,15 @@ bool sim_time_advancing(void) { return atomic_load(&s_ff_on); }
    playing seconds after the minute.
 
    A thread that does neither within HOLD_US of the host's time (it was
-   woken for nothing, or is busy for long) is waited for no longer.
-   200 ms: a busy computer can leave a thread (or a server, below)
-   unscheduled for tens of milliseconds, and a fast-forward that went on
-   meanwhile ran the chip's timeouts out in no time. Not much more: what
-   waits it out on purpose (a server a test keeps silent) pays it each
-   time, and a second made some fast-forwards take longer than the tests
-   wait for them. */
+   woken for nothing, or is busy for long) is waited for no longer, and the
+   log says so. A second: a busy computer can leave a thread (or a server,
+   below) unscheduled for hundreds of milliseconds, and a fast-forward that
+   went on meanwhile ran the chip's timeouts out in no time (200 ms was
+   too little on two processors running two suites). What would wait it
+   out on purpose (a server a test keeps silent) is told not to be waited
+   for (sim_net_wait). */
 #define THREADS_MAX 16
-#define HOLD_US     200000
+#define HOLD_US     1000000
 #define NEVER       INT64_MAX
 static struct {
     bool used;
@@ -345,6 +348,7 @@ static int64_t first_thread_locked(int64_t now, int64_t *wait_us)
         }
         if (s_threads[i].hold_until) {
             if (host >= s_threads[i].hold_until) {                       /* long enough */
+                fprintf(stderr, "[sim] (%lld) a fast-forward waited %d ms for a thread and went on\n", (long long)(clock_read() / 1000), HOLD_US / 1000);
                 s_threads[i].hold_until = 0;
                 if (s_threads[i].cond) s_threads[i].at = NEVER;          /* (still waiting for work) */
                 else s_threads[i].used = false;
@@ -479,13 +483,26 @@ int sim_cond_broadcast(pthread_cond_t *cond)
    firmware's timeout for the answer), so once the firmware has sent
    something on a connection it made, a fast-forward waits until something
    has come in on it. A server that stays silent is waited for HOLD_US of
-   the host's time, once: not again until it has said something. */
+   the host's time, once: not again until it has said something; the log
+   says so (something sent that gets no answer, as an MQTT QoS 0 publish,
+   costs that). Where a test keeps a server silent on purpose it says so
+   first (net_wait=0): nothing sent meanwhile is waited for. */
 #define NET_MAX 16
 static struct {
     int fd;
     enum { N_FREE, N_QUIET, N_ASKED, N_SILENT } state;   /* asked: an answer is waited for (until hold_until) */
     int64_t hold_until;
 } s_net[NET_MAX];                                        /* (under s_tlock) */
+static bool s_net_wait = true;                           /* answers are waited for (under s_tlock) */
+
+void sim_net_wait(bool on)
+{
+    pthread_mutex_lock(&s_tlock);
+    s_net_wait = on;
+    for (int i = 0; !on && i < NET_MAX; i++)
+        if (s_net[i].state == N_ASKED) s_net[i].state = N_SILENT;
+    pthread_mutex_unlock(&s_tlock);
+}
 
 static int net_slot_locked(int fd, bool add)
 {
@@ -506,19 +523,26 @@ void sim_net_client(int fd)
     pthread_mutex_unlock(&s_tlock);
 }
 
-void sim_net_sent(int fd)
+/* `whole`: all of it went out. Only part of it (or nothing: the socket
+   was full) means the firmware sends the rest in a later pass: the server
+   can't answer before that, and a fast-forward waiting for it would hold
+   that pass back. */
+void sim_net_sent(int fd, bool whole)
 {
     pthread_mutex_lock(&s_tlock);
     int i = net_slot_locked(fd, false);
-    if (i >= 0 && s_net[i].state == N_QUIET) {
-        s_net[i].state = N_ASKED;
+    if (i >= 0 && !whole && s_net[i].state == N_ASKED) {
+        s_net[i].state = N_QUIET;
+    } else if (i >= 0 && whole && s_net[i].state == N_QUIET) {
+        s_net[i].state = s_net_wait ? N_ASKED : N_SILENT;
         s_net[i].hold_until = host_mono_us() + HOLD_US;
     }
     pthread_mutex_unlock(&s_tlock);
 }
 
-/* `fd` is no connection the firmware made (any more): a socket it accepted
-   or bound got that number after the one it made was closed. */
+/* `fd` is no connection the firmware made (any more): the firmware closed
+   it, or a socket it accepted or bound got that number after the one it
+   made was closed. */
 void sim_net_forget(int fd)
 {
     pthread_mutex_lock(&s_tlock);
@@ -547,7 +571,17 @@ static bool net_wait_locked(void)
     int64_t host = host_mono_us();
     for (int i = 0; i < NET_MAX; i++) {
         if (s_net[i].state != N_ASKED) continue;
-        if (host >= s_net[i].hold_until) { s_net[i].state = N_SILENT; continue; }
+        if (host >= s_net[i].hold_until) {
+            struct sockaddr_in peer = { 0 };
+            socklen_t plen = sizeof peer;
+            char from[24] = "a server";              /* (UDP sent with sendto has no peer) */
+            if (getpeername(s_net[i].fd, (struct sockaddr *)&peer, &plen) == 0)
+                snprintf(from, sizeof from, "port %u", ntohs(peer.sin_port));
+            fprintf(stderr, "[sim] (%lld) a fast-forward waited %d ms for an answer from %s and went on\n",
+                    (long long)(clock_read() / 1000), HOLD_US / 1000, from);
+            s_net[i].state = N_SILENT;
+            continue;
+        }
         fds[n] = (struct pollfd){ .fd = s_net[i].fd, .events = POLLIN };
         slot[n++] = i;
     }
@@ -585,7 +619,7 @@ static void sleep_until(int64_t deadline, bool drive)
     pthread_mutex_lock(&s_tlock);
     done_locked();
     int slot = -1;
-    if (!drive && deadline > esp_timer_get_time()) {     /* (no free slot: woken at every step, and not waited for) */
+    if (!drive && deadline > clock_read()) {     /* (no free slot: woken at every step, and not waited for) */
         slot = thread_slot_locked();
         if (slot >= 0) {
             s_threads[slot].used = true;
@@ -595,8 +629,10 @@ static void sleep_until(int64_t deadline, bool drive)
             s_threads[slot].thread = pthread_self();
         }
     }
+    /* (clock_read, not esp_timer_get_time: these reads are the delay's own,
+       not a busy firmware's, and busy_charge would take s_tlock again) */
     for (;;) {
-        int64_t now = esp_timer_get_time(), left = deadline - now;
+        int64_t now = clock_read(), left = deadline - now;
         if (left <= 0) break;
         if (drive && s_ff_us > 0) {
             int64_t wait_us, first = first_thread_locked(now, &wait_us);

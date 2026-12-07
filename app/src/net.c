@@ -198,22 +198,37 @@ static void raw_send(void *ctx, const void *data, size_t len)
     }
 }
 
+/* The PC link's port. If it can't be had (no socket free while apps hold
+   them all; in the simulator, a moment after a reboot, the old firmware's
+   socket), net_poll tries again each LISTEN_RETRY_MS: until then nothing
+   reaches the device over Wi-Fi. Said once, not at every try. */
+#define LISTEN_RETRY_MS 1000
+static uint32_t s_listen_retry_at;
+static bool s_listen_failed;
+
 static void start_listener(void)
 {
     if (s_listen >= 0) return;
+    s_listen_retry_at = hw_millis() + LISTEN_RETRY_MS;
     int s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s < 0) { ESP_LOGE(TAG, "socket: %d", errno); return; }
+    if (s < 0) {
+        if (!s_listen_failed) ESP_LOGE(TAG, "socket: %d", errno);
+        s_listen_failed = true;
+        return;
+    }
     int one = 1;
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(NET_TCP_PORT),
                              .sin_addr.s_addr = htonl(INADDR_ANY) };
     if (bind(s, (struct sockaddr *)&a, sizeof a) != 0 || listen(s, NET_MAX_CLIENTS) != 0) {
-        ESP_LOGE(TAG, "cannot listen on port %d (errno %d)", NET_TCP_PORT, errno);
+        if (!s_listen_failed) ESP_LOGE(TAG, "cannot listen on port %d (errno %d), trying again", NET_TCP_PORT, errno);
+        s_listen_failed = true;
         close(s);
         return;
     }
     fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
     s_listen = s;
+    s_listen_failed = false;
     ESP_LOGI(TAG, "listening on port %d", NET_TCP_PORT);
 }
 
@@ -432,6 +447,7 @@ void net_poll(void)
         clock_network_up();
     }
 
+    if (s_listen < 0 && (int32_t)(hw_millis() - s_listen_retry_at) >= 0) start_listener();
     if (s_state == NET_CONNECTED) accept_client();
     check_clients();
 }

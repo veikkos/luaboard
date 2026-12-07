@@ -32,6 +32,18 @@ pub fn since(t: &T, from: usize) -> String {
     String::from_utf8_lossy(&bytes[from.min(bytes.len())..]).into_owned()
 }
 
+/// The firmware's download from `m` on is over: installed, or failed. It
+/// comes from a server on this computer, in real time, and the device gives
+/// up on one that sends nothing for 15 s of its clock: waited for in real
+/// time, as `until` would run that clock at 20 times real time, and a busy
+/// computer can keep a server from sending for longer than 15 s / 20.
+pub fn downloaded(t: &T, m: usize) -> bool {
+    t.until_real(60.0, |t| {
+        let log = since(t, m);
+        log.contains("update: installed") || log.contains("update: install failed")
+    })
+}
+
 /// The parts, one after the other, in `text`.
 pub fn in_order(text: &str, parts: &[&str]) -> bool {
     let mut at = 0;
@@ -153,12 +165,16 @@ pub fn run(t: &mut T) {
     let mode = updates_row(t, 1); // check -> auto
     t.e(&["run", "hello"]);
     t.advance(61_000);
-    market.hold("hello/main.lua");
+    // (the install's first request held: no answer the fast-forward should
+    // wait for comes while it doesn't)
+    market.hold("hello/app.json");
+    t.server_silent(true);
     let m = mark(t);
     t.ctl(&["usb=0"]);
-    let held = t.until(10.0, |_| market.log.has("HOLD hello/main.lua"));
+    let held = t.until(10.0, |_| market.log.has("HOLD hello/app.json"));
     t.tap_at(160, 120);
-    market.release("hello/main.lua");
+    market.release("hello/app.json");
+    t.server_silent(false);
     let done = t.until(10.0, |t| since(t, m).contains("apps: install hello: ok"));
     t.advance(3_000);
     let log = since(t, m);
@@ -189,14 +205,16 @@ pub fn run(t: &mut T) {
     publish(&market, "1.0.4", 104);
     let on = plug_in(t);
     t.advance(61_000);
-    market.hold("hello/main.lua");
-    let holds = |m: &FakeMarket| m.log.lines().iter().filter(|l| *l == "HOLD hello/main.lua").count();
+    market.hold("hello/app.json");
+    t.server_silent(true);
+    let holds = |m: &FakeMarket| m.log.lines().iter().filter(|l| *l == "HOLD hello/app.json").count();
     let before = holds(&market);
     let m = mark(t);
     t.ctl(&["usb=0"]);
     let held = t.until(10.0, |_| holds(&market) > before);
     t.ctl(&["usb=1"]);
-    market.release("hello/main.lua");
+    market.release("hello/app.json");
+    t.server_silent(false);
     let done = t.until(10.0, |t| since(t, m).contains("apps: install hello: ok"));
     t.advance(3_000);
     let log = since(t, m);

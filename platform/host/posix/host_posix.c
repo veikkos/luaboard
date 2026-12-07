@@ -160,7 +160,15 @@ static host_link_t *link_new(int pty, int pts)
    on through the resets with the pty, host_become): the system lets go of
    it when a simulator dies, so a leftover link of a crashed one is free.
    The lock files stay behind: removing one while another simulator opens
-   it would let two think they have the name. */
+   it would let two think they have the name.
+
+   The system lets go a moment after the simulator is gone: on a busy Mac,
+   milliseconds after the program that killed it saw it end. A name asked
+   for (not quiet: one of the family's is just taken, the next is tried) is
+   waited for LINK_FREE_MS: a simulator started again right away would get
+   no link, and its old one would point at a pseudo-terminal that another
+   simulator may have by then. */
+#define LINK_FREE_MS 2000
 static bool link_claim(host_link_t *l, const char *path, bool quiet)
 {
     char lock[sizeof l->name + 8];
@@ -182,10 +190,15 @@ static bool link_claim(host_link_t *l, const char *path, bool quiet)
         close(fd);
         return false;
     }
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
-        if (!quiet) fprintf(stderr, "warning: cannot create link %s: another simulator has it\n", path);
-        close(fd);
-        return false;
+    int64_t give_up = host_mono_us() + (quiet ? 0 : LINK_FREE_MS * 1000);
+    while (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        if (errno == EINTR) continue;
+        if (errno != EWOULDBLOCK || host_mono_us() >= give_up) {
+            if (!quiet) fprintf(stderr, "warning: cannot create link %s: another simulator has it\n", path);
+            close(fd);
+            return false;
+        }
+        nanosleep(&(struct timespec){ .tv_nsec = 5 * 1000 * 1000 }, NULL);
     }
     struct stat st;
     if (lstat(path, &st) == 0 && S_ISLNK(st.st_mode)) unlink(path);   /* nobody's: its lock was free */

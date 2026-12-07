@@ -93,7 +93,7 @@ pub fn run(t: &mut T) {
     // A script that used the card: it's let go of when the script ends.
     t.write("logger/main.lua", "OK = sd.append('boot.txt', 'x')\nfunction loop() end\n");
     t.e(&["put", &t.path("logger/main.lua"), "--app", "logger", "--run", "main.lua"]);
-    t.until(2.0, |t| t.e(&["info"]).contains("running: logger/main.lua"));
+    t.until(2.0, |t| t.info("running") == "logger/main.lua");
     let ok = t.eval("tostring(OK)") == "true" && t.ask("sdcard=mounted");
     t.e(&["stop"]);
     let free = t.ask("sdcard=free");
