@@ -23,10 +23,10 @@ anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 # glow (OpenGL), not wgpu: with wgpu, moving the window stutters (moves of 40-100 ms
 # when the mouse is moving, on every backend, also in an empty egui app).
-eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "web_screen_reader", "x11"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "web_screen_reader", "x11"] }
 espflash = { version = "4.7.0", default-features = false, features = ["serialport"] }
 getrandom = "0.4.3"
-mdns-sd = "0.22.0"
+mdns-sd = "0.23.1"
 rfd = "0.18.0"
 serialport = "4.10.1"
 sha2 = "0.11.1"
@@ -38,7 +38,7 @@ cc = "1.11.0"
 libc = "0.2.191"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Pipes"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Pipes"] }
 
 [dev-dependencies]
 flate2 = "1.1.11"
